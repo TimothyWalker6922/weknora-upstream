@@ -45,13 +45,22 @@ func NewWithdrawalHandler(db *sql.DB, g WithdrawalGrant) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	return exactCommand(g.Authority, g.Client, g.Until, time.Time{}, "/internal/v1/membership/withdraw", "/internal/v1/membership/observation", expected, func(ctx context.Context, observe bool) bool {
+		receipt, err := reconcileMember(ctx, db, g.Issuer, c, observe)
+		return err == nil && receipt.MemberChange == c
+	}), nil
+}
+
+// Shared only by the private service listeners. Each grant authorizes one
+// canonical command and its matching readback. No dispatch by request data.
+func exactCommand(authority context.Context, client [32]byte, deadline, selectionExpiry time.Time, operation, observation string, expected []byte, run func(context.Context, bool) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		observe := r.RequestURI == "/internal/v1/membership/observation"
-		if r.Method != http.MethodPost || (!observe && r.RequestURI != "/internal/v1/membership/withdraw") ||
+		observe := r.RequestURI == observation
+		if r.Method != http.MethodPost || (!observe && r.RequestURI != operation) ||
 			r.TLS == nil || r.TLS.Version != tls.VersionTLS13 || len(r.TLS.VerifiedChains) == 0 || len(r.TLS.PeerCertificates) == 0 ||
-			sha256.Sum256(r.TLS.PeerCertificates[0].Raw) != g.Client || r.Header.Get("Content-Type") != "application/json" ||
-			r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.ContentLength != int64(len(expected)) {
+			sha256.Sum256(r.TLS.PeerCertificates[0].Raw) != client || len(r.Header.Values("Content-Type")) != 1 || r.Header.Get("Content-Type") != "application/json" ||
+			len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0 || r.ContentLength != int64(len(expected)) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -60,30 +69,29 @@ func NewWithdrawalHandler(db *sql.DB, g WithdrawalGrant) (http.Handler, error) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		until := g.Until
+		until := deadline
 		for _, cert := range r.TLS.VerifiedChains[0] {
 			if cert.NotAfter.Before(until) {
 				until = cert.NotAfter
 			}
 		}
-		if !until.After(time.Now()) {
+		if !until.After(time.Now()) || selectionExpiry.After(until) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 		ctx, cancel := context.WithDeadline(r.Context(), until)
 		defer cancel()
-		stop := context.AfterFunc(g.Authority, cancel)
+		stop := context.AfterFunc(authority, cancel)
 		defer stop()
-		if g.Authority.Err() != nil {
+		if authority.Err() != nil {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
-		receipt, err := reconcileMember(ctx, db, g.Issuer, c, observe)
-		if err != nil || receipt.MemberChange != c || ctx.Err() != nil || g.Authority.Err() != nil {
+		if !run(ctx, observe) || ctx.Err() != nil || authority.Err() != nil {
 			w.WriteHeader(http.StatusConflict)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(expected)
-	}), nil
+	})
 }
