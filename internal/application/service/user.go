@@ -702,6 +702,15 @@ func (s *userService) RevokeSystemAdmin(ctx context.Context, userID, actorID str
 	return s.userRepo.RevokeSystemAdmin(ctx, userID, actorID)
 }
 
+// A direct native request has no HB transition receipt. Only a confirmed
+// local identity may use legacy selection or change its next sign-in target.
+func (s *userService) allowLocalWorkspaceSelection(ctx context.Context, id string) bool {
+	guard, ok := s.userRepo.(interface {
+		AllowLocalWorkspaceSelection(context.Context, string) bool
+	})
+	return ok && guard.AllowLocalWorkspaceSelection(ctx, id)
+}
+
 // UpdateUserPreferences applies a partial update over the user's
 // preferences blob. PATCH semantics: only keys present in `patch`
 // (non-nil pointer fields) replace the existing value; everything else
@@ -734,6 +743,9 @@ func (s *userService) UpdateUserPreferences(
 		}
 	}
 	if patch.LastActiveTenantID != nil {
+		if !s.allowLocalWorkspaceSelection(ctx, user.ID) {
+			return types.UserPreferences{}, hboidc.ErrUnbound
+		}
 		// *0 = "forget my preference, fall back to home on next login";
 		// any positive value = set/replace. We do not validate membership
 		// here — invalid values get culled on the next login via
@@ -1305,6 +1317,10 @@ func (s *userService) SwitchTenant(
 	}
 	if targetTenantID == 0 {
 		return nil, errors.New("target workspace ID is required")
+	}
+
+	if !s.allowLocalWorkspaceSelection(ctx, user.ID) {
+		return nil, hboidc.ErrUnbound
 	}
 
 	// Verify membership unless the caller is a cross-tenant superuser

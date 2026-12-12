@@ -598,3 +598,16 @@ func (r *authTokenRepository) RotateManagedRefresh(ctx context.Context, userID, 
 	})
 	return true, err
 }
+
+// AllowLocalWorkspaceSelection keeps expired and revoked identities managed.
+// Absence of the projection table or a lookup error is not evidence of a local account.
+func (r *userRepository) AllowLocalWorkspaceSelection(ctx context.Context, id string) bool {
+	if r.db.Dialector.Name() != "postgres" {
+		return false
+	}
+	var local bool
+	err := r.db.WithContext(ctx).Raw(`SELECT NOT EXISTS (
+        SELECT FROM public.hb_oidc_binding WHERE native_user_id=CAST(? AS uuid)
+    )`, id).Row().Scan(&local)
+	return err == nil && local
+}

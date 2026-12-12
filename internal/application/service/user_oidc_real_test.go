@@ -109,6 +109,24 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 		}
 	}
 	peer(2)
+	// A native client has no HB workspace transition receipt. Even selecting
+	// its current workspace must not mint a second, unmanaged session.
+	if switched, err := s.SwitchTenant(ctx, result.User, 2, result.RefreshToken); switched != nil || !errors.Is(err, hboidc.ErrUnbound) {
+		t.Fatalf("direct switch was not fenced (response=%t, error=%t)", switched != nil, err != nil)
+	}
+	for _, target := range []uint64{0, 1, 2} {
+		if _, err := s.UpdateUserPreferences(ctx, uid, types.UserPreferences{LastActiveTenantID: &target}); !errors.Is(err, hboidc.ErrUnbound) {
+			t.Fatal("direct workspace preference accepted")
+		}
+	}
+	instruction := "isolated display preference"
+	if updated, err := s.UpdateUserPreferences(ctx, uid, types.UserPreferences{BrowserSearchInstructions: &instruction}); err != nil || updated.BrowserSearchInstructions == nil || *updated.BrowserSearchInstructions != instruction {
+		t.Fatal("unrelated preference blocked")
+	}
+	var unchanged bool
+	if err := pool.QueryRowContext(ctx, "SELECT preferences->>'last_active_tenant_id'='2' FROM users WHERE id=$1", uid).Scan(&unchanged); err != nil || !unchanged {
+		t.Fatal("managed workspace changed")
+	}
 	// A failed second insert must leave the original pair usable. A
 	// preference update in a separate tab cannot move a renewing session.
 	run("ALTER TABLE auth_tokens ADD CONSTRAINT reject_new_refresh CHECK(token_type<>'refresh_token' OR is_revoked) NOT VALID")
@@ -184,6 +202,9 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 	}
 	if _, _, err := s.RefreshToken(ctx, result.RefreshToken); err == nil || err.Error() != "refresh token is revoked" {
 		t.Fatal("native refresh did not stop")
+	}
+	if s.allowLocalWorkspaceSelection(ctx, uid) || !s.allowLocalWorkspaceSelection(ctx, "55555555-5555-4555-8555-555555555555") {
+		t.Fatal("revoked binding treated as local or local account denied")
 	}
 	if result, err := login(4); !errors.Is(err, hboidc.ErrUnbound) || result != nil {
 		t.Fatal("revoked subject was not refused")

@@ -238,3 +238,9 @@ func TestSwitchTenantNonMemberWritesNoPreference(t *testing.T) {
 		t.Fatalf("UpdateUser calls = %d, want 0 (no preference write before validation)", repo.updateCalls)
 	}
 }
+
+// The legacy switch suite exercises local users only.
+func (r *switchTenantUserRepo) AllowLocalWorkspaceSelection(_ context.Context, id string) bool {
+	_, ok := r.users[id]
+	return ok
+}
