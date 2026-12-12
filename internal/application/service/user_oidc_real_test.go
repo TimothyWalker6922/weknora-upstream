@@ -36,7 +36,7 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 	const client = "native-local-probe"
 	redirect := "https://" + u.Host + "/probe-callback/" + client
 	var callbacks []struct{ Code, Verifier string }
-	if err := json.NewDecoder(io.LimitReader(os.Stdin, 32768)).Decode(&callbacks); err != nil || len(callbacks) != 3 {
+	if err := json.NewDecoder(io.LimitReader(os.Stdin, 32768)).Decode(&callbacks); err != nil || len(callbacks) != 5 {
 		t.Fatal("missing isolated callbacks")
 	}
 	db, err := gorm.Open(postgres.Open("dbname=hb_oidc_test sslmode=disable"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
@@ -88,6 +88,39 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 			t.Fatal("exact projection replay retired an active session")
 		}
 	}
+	// A separate home pointer and an explicit workspace preference must
+	// select the managed peer via the native membership and tenant services.
+	run("UPDATE users SET tenant_id=1,preferences='{\"last_active_tenant_id\":2}' WHERE id=$1", uid)
+	member := hboidc.MemberChange{Subject: subject, UserID: uid, TenantID: 2, Role: "viewer", Revision: 1, BindingRevision: 1}
+	project := func() {
+		t.Helper()
+		if receipt, err := hboidc.ReconcileMember(ctx, pool, issuer, member); err != nil || !receipt.Changed || receipt.MemberChange != member {
+			t.Fatal("member projection failed", err)
+		}
+	}
+	project()
+	s.memberService = NewTenantMemberService(apprepo.NewTenantMemberRepository(db), nil, s.userRepo, s.tokenRepo)
+	s.tenantService = NewTenantService(apprepo.NewTenantRepository(db), nil, nil)
+	peer := func(index int) {
+		t.Helper()
+		result, err = login(index)
+		if err != nil || result == nil || !result.Success || result.User == nil || result.User.ID != uid || result.User.TenantID != 1 || result.Tenant == nil || result.Tenant.ID != 2 || result.Tenant.Status != "active" || len(result.Memberships) != 1 || result.Memberships[0].TenantID != 2 || string(result.Memberships[0].Role) != member.Role || result.Token == "" || result.RefreshToken == "" {
+			t.Fatal("managed workspace callback failed")
+		}
+	}
+	peer(2)
+	member.Previous, member.Revision, member.Role = 1, 2, "revoked"
+	project()
+	if _, _, err := s.ValidateToken(ctx, result.Token); err == nil || err.Error() != "token is revoked" {
+		t.Fatal("workspace withdrawal left access")
+	}
+	if _, _, err := s.RefreshToken(ctx, result.RefreshToken); err == nil || err.Error() != "refresh token is revoked" {
+		t.Fatal("workspace withdrawal left refresh")
+	}
+	member.Previous, member.Revision, member.Role = 2, 3, "contributor"
+	project()
+	run("UPDATE users SET preferences='{\"last_active_tenant_id\":2}' WHERE id=$1", uid)
+	peer(3)
 	change.Previous, change.Revision, change.Revoke = 1, 2, true
 	verifyReceipt(true)
 	verifyReceipt(false)
@@ -97,11 +130,11 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 	if _, _, err := s.RefreshToken(ctx, result.RefreshToken); err == nil || err.Error() != "refresh token is revoked" {
 		t.Fatal("native refresh did not stop")
 	}
-	if result, err := login(2); !errors.Is(err, hboidc.ErrUnbound) || result != nil {
+	if result, err := login(4); !errors.Is(err, hboidc.ErrUnbound) || result != nil {
 		t.Fatal("revoked subject was not refused")
 	}
 	var n int
-	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM auth_tokens WHERE user_id=$1 AND is_revoked", uid).Scan(&n); err != nil || n != 2 {
+	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM auth_tokens WHERE user_id=$1 AND is_revoked", uid).Scan(&n); err != nil || n != 6 {
 		t.Fatal("unexpected native session count")
 	}
 }

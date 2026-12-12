@@ -2275,13 +2275,13 @@ func isUserLookupNotFound(err error) bool {
 // service's token repository while handling concurrent requests.
 func (s *userService) issueOIDCPair(ctx context.Context, user *types.User, tenant uint64, claims map[string]any, bound hboidc.Binding) (string, string, error) {
 	writer, ok := s.tokenRepo.(interface {
-		WithOIDCBinding(context.Context, map[string]any, hboidc.Binding, func(interfaces.AuthTokenRepository) error) error
+		WithOIDCBinding(context.Context, map[string]any, hboidc.Binding, uint64, func(interfaces.AuthTokenRepository) error) error
 	})
 	if !ok || user == nil || !user.IsActive || user.ID != bound.UserID {
 		return "", "", hboidc.ErrUnbound
 	}
 	var access, refresh string
-	err := writer.WithOIDCBinding(ctx, claims, bound, func(repo interfaces.AuthTokenRepository) error {
+	err := writer.WithOIDCBinding(ctx, claims, bound, tenant, func(repo interfaces.AuthTokenRepository) error {
 		scoped := *s
 		scoped.tokenRepo = repo
 		var err error

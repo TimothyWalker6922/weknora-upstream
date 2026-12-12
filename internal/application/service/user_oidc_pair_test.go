@@ -54,6 +54,12 @@ func TestOIDCBindingPair(t *testing.T) {
 	auth, _, _ := strings.Cut(read("000001_agent"), "-- Section 2:")
 	run(strings.ReplaceAll(auth, "uuid_generate_v4()", "gen_random_uuid()"))
 	run(read("000138_hb_oidc_binding"))
+	rbac, _, _ := strings.Cut(read("000043_tenant_rbac"), "-- 2. Backfill")
+	run(rbac)
+	for _, name := range []string{"000044_audit_log", "000049_user_preferences", "000053_system_admin_and_settings", "000140_hb_member_projection"} {
+		run(read(name))
+	}
+	run("INSERT INTO tenants(id,name,api_key,business) VALUES (1,'home','unused','test'),(2,'peer','unused','test')")
 	upgrade := read("000139_hb_oidc_revocation")
 	down, err := os.ReadFile("../../../migrations/versioned/000139_hb_oidc_revocation.down.sql")
 	if err != nil {
@@ -71,7 +77,8 @@ func TestOIDCBindingPair(t *testing.T) {
 	if err != nil || bound.UserID != uid {
 		t.Fatal("cannot read fixture binding")
 	}
-	issue := func() (string, string, error) { return s.issueOIDCPair(ctx, user, 1, claims, bound) }
+	target := uint64(0)
+	issue := func() (string, string, error) { return s.issueOIDCPair(ctx, user, target, claims, bound) }
 	count := func(want int) {
 		t.Helper()
 		var n int
@@ -95,6 +102,35 @@ func TestOIDCBindingPair(t *testing.T) {
 	}
 	run("ALTER TABLE auth_tokens DROP CONSTRAINT reject_refresh")
 
+	// The login resolved a peer before retirement. Delayed issuance must
+	// observe the withdrawal under the same lock as the binding.
+	run("UPDATE users SET tenant_id=1")
+	membership := hboidc.MemberChange{Subject: "fixture", UserID: uid, TenantID: 2, BindingRevision: 1, Revision: 1, Role: "viewer"}
+	if _, err := hboidc.ReconcileMember(ctx, pool, "https://id.invalid", membership); err != nil {
+		t.Fatal(err)
+	}
+	target = 2
+	run("UPDATE tenants SET status='disabled' WHERE id=2")
+	deny()
+	run("UPDATE tenants SET status='active' WHERE id=2")
+	run("UPDATE tenant_members SET role='contributor' WHERE tenant_id=2")
+	deny()
+	run("UPDATE tenant_members SET role='viewer' WHERE tenant_id=2")
+	run("UPDATE users SET is_system_admin=true")
+	deny()
+	run("UPDATE users SET is_system_admin=false,can_access_all_tenants=true")
+	deny()
+	run("UPDATE users SET can_access_all_tenants=false")
+	membership.Previous, membership.Revision, membership.Role = 1, 2, "revoked"
+	if _, err := hboidc.ReconcileMember(ctx, pool, "https://id.invalid", membership); err != nil {
+		t.Fatal(err)
+	}
+	deny()
+	target = 1
+	deny()
+	target = 0
+	deny()
+	run("UPDATE users SET tenant_id=NULL")
 	run("UPDATE users SET is_active=false")
 	deny()
 	run("UPDATE users SET is_active=true")

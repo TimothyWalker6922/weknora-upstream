@@ -499,7 +499,7 @@ func (r *userRepository) ResolveOIDCBinding(ctx context.Context, verified map[st
 
 // WithOIDCBinding serializes native token persistence with binding changes
 // and account disablement. No provider or tenant requests inside the lock.
-func (r *authTokenRepository) WithOIDCBinding(ctx context.Context, claims map[string]any, expected hboidc.Binding, issue func(interfaces.AuthTokenRepository) error) error {
+func (r *authTokenRepository) WithOIDCBinding(ctx context.Context, claims map[string]any, expected hboidc.Binding, tenant uint64, issue func(interfaces.AuthTokenRepository) error) error {
 	issuer, _ := claims["iss"].(string)
 	subject, _ := claims["sub"].(string)
 	if issuer == "" || subject == "" || issuer != strings.TrimSpace(issuer) || subject != strings.TrimSpace(subject) {
@@ -508,12 +508,35 @@ func (r *authTokenRepository) WithOIDCBinding(ctx context.Context, claims map[st
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		check := func() error {
 			var current hboidc.Binding
-			err := tx.Raw(`SELECT b.native_user_id::text,b.revision
+			var home int64
+			err := tx.Raw(`SELECT b.native_user_id::text,b.revision,COALESCE(u.tenant_id,0)
  FROM public.hb_oidc_binding b JOIN public.users u ON u.id=b.native_user_id::text
  WHERE b.issuer=? AND b.subject=? AND b.revoked_at IS NULL
  AND b.valid_until>clock_timestamp() AND u.is_active AND u.deleted_at IS NULL
- FOR SHARE OF b,u`, issuer, subject).Row().Scan(&current.UserID, &current.Revision)
-			if err != nil || current != expected {
+ AND NOT u.is_system_admin AND NOT u.can_access_all_tenants
+ FOR SHARE OF b,u`, issuer, subject).Row().Scan(&current.UserID, &current.Revision, &home)
+			if err != nil || current != expected || (tenant == 0 && home != 0) {
+				return hboidc.ErrUnbound
+			}
+			// Tenant resolution ran before this transaction. A withdrawal may
+			// have committed since then. Require the exact managed peer while
+			// holding the binding lock shared with membership reconciliation.
+			if tenant == 0 {
+				return nil
+			}
+			if home <= 0 || uint64(home) == tenant {
+				return hboidc.ErrUnbound
+			}
+			var revision int64
+			err = tx.Raw(`SELECT p.revision FROM public.hb_member_projection p
+ JOIN public.tenant_members m ON m.id=p.member_id AND m.user_id=p.user_id::text AND m.tenant_id=p.tenant_id
+ JOIN public.tenants t ON t.id=p.tenant_id
+ WHERE p.user_id=? AND p.tenant_id=? AND p.binding_revision=?
+ AND m.role=p.role AND p.role IN ('viewer','contributor')
+ AND m.status='active' AND m.deleted_at IS NULL
+ AND t.status='active' AND t.deleted_at IS NULL
+ FOR SHARE OF p,m,t`, current.UserID, tenant, current.Revision).Row().Scan(&revision)
+			if err != nil || revision <= 0 {
 				return hboidc.ErrUnbound
 			}
 			return nil
