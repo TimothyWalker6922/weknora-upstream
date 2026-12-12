@@ -56,7 +56,7 @@ func TestOIDCBindingPair(t *testing.T) {
 	run(read("000138_hb_oidc_binding"))
 	rbac, _, _ := strings.Cut(read("000043_tenant_rbac"), "-- 2. Backfill")
 	run(rbac)
-	for _, name := range []string{"000044_audit_log", "000049_user_preferences", "000053_system_admin_and_settings", "000140_hb_member_projection", "000141_hb_workspace_projection"} {
+	for _, name := range []string{"000044_audit_log", "000049_user_preferences", "000053_system_admin_and_settings", "000140_hb_member_projection", "000141_hb_workspace_projection", "000142_hb_oidc_predecessor"} {
 		run(read(name))
 	}
 	run("INSERT INTO tenants(id,name,api_key,business) VALUES (1,'home','unused','test'),(2,'peer','unused','test')")

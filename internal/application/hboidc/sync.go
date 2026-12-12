@@ -46,7 +46,7 @@ func (c Change) valid(issuer string) bool {
 	return err == nil && id != uuid.Nil && id.String() == c.UserID
 }
 
-const readProjection = `SELECT native_user_id::text, revision, valid_until, revoked_at IS NOT NULL,
+const readProjection = `SELECT native_user_id::text, revision, previous_revision, valid_until, revoked_at IS NOT NULL,
  valid_until>clock_timestamp() FROM public.hb_oidc_binding WHERE issuer=$1 AND subject=$2 FOR UPDATE`
 
 // Reconcile serializes one subject in the native database. Exact retries read
@@ -79,9 +79,10 @@ func Reconcile(ctx context.Context, db *sql.DB, issuer string, c Change) (Receip
 	}
 	var r Receipt
 	var expiry time.Time
+	var previous sql.NullInt64
 	var live bool
 	read := func() error {
-		err := tx.QueryRowContext(ctx, readProjection, issuer, c.Subject).Scan(&r.UserID, &r.Revision, &expiry, &r.Revoked, &live)
+		err := tx.QueryRowContext(ctx, readProjection, issuer, c.Subject).Scan(&r.UserID, &r.Revision, &previous, &expiry, &r.Revoked, &live)
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrUnbound
 		}
@@ -121,12 +122,34 @@ func Reconcile(ctx context.Context, db *sql.DB, issuer string, c Change) (Receip
 	if err = read(); err != nil {
 		return Receipt{}, err
 	}
-	if r.Revision != c.Revision || r.Revoked != c.Revoke || !expiry.Equal(c.ValidUntil) || !live && !c.Revoke {
+	if !previous.Valid || previous.Int64 != c.Previous || r.Revision != c.Revision || r.Revoked != c.Revoke || !expiry.Equal(c.ValidUntil) || !live && !c.Revoke {
 		return Receipt{}, ErrUnbound
 	}
 	if err = tx.Commit(); err != nil {
 		return Receipt{}, ErrOutcomeUnknown
 	}
 	r.Changed = changed
+	return r, nil
+}
+
+// ObserveChange checks the latest committed instruction after an unknown result.
+// A match is historical evidence, never a grant or proof of current eligibility.
+// The caller must authorize the same exact target as for Reconcile.
+func ObserveChange(ctx context.Context, db *sql.DB, issuer string, c Change) (Receipt, error) {
+	if ctx == nil || db == nil || !c.valid(issuer) {
+		return Receipt{}, ErrUnbound
+	}
+	var r Receipt
+	err := db.QueryRowContext(ctx, `SELECT native_user_id::text,revision,revoked_at IS NOT NULL
+ FROM public.hb_oidc_binding
+ WHERE issuer=$1 AND subject=$2 AND native_user_id=$3 AND previous_revision=$4
+ AND revision=$5 AND valid_until=$6 AND (revoked_at IS NOT NULL)=$7`,
+		issuer, c.Subject, c.UserID, c.Previous, c.Revision, c.ValidUntil, c.Revoke).Scan(&r.UserID, &r.Revision, &r.Revoked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Receipt{}, ErrUnbound
+	}
+	if err != nil {
+		return Receipt{}, err
+	}
 	return r, nil
 }
