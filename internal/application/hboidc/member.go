@@ -98,6 +98,10 @@ func (c MemberChange) write(ctx context.Context, tx *sql.Tx, s memberState) erro
 }
 
 func ReconcileMember(ctx context.Context, db *sql.DB, issuer string, c MemberChange) (MemberReceipt, error) {
+	return reconcileMember(ctx, db, issuer, c, false)
+}
+
+func reconcileMember(ctx context.Context, db *sql.DB, issuer string, c MemberChange, observeOnly bool) (MemberReceipt, error) {
 	var zero MemberReceipt
 	if ctx == nil || db == nil || !validText(issuer, 512) || !validText(c.Subject, 255) || len(c.UserID) != 36 || c.TenantID <= 0 || c.BindingRevision <= 0 || c.Previous < 0 || c.Revision <= c.Previous ||
 		(c.Role != "viewer" && c.Role != "contributor" && c.Role != "revoked") {
@@ -129,7 +133,7 @@ func ReconcileMember(ctx context.Context, db *sql.DB, issuer string, c MemberCha
 	}
 	changed := s.revision != c.Revision
 	if changed {
-		if s.revision != c.Previous {
+		if observeOnly || s.revision != c.Previous {
 			return zero, ErrUnbound
 		}
 		if err = c.write(ctx, tx, s); err != nil {
