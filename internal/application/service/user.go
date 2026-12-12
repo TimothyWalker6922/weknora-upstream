@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 
+	"github.com/Tencent/WeKnora/internal/application/hboidc"
 	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -540,10 +541,8 @@ func (s *userService) GetOIDCAuthorizationURL(ctx context.Context, redirectURI s
 	}, nil
 }
 
-// LoginWithOIDC exchanges code for tokens, loads user info, provisions user if
-// needed, and returns local login tokens. provisioning is the default tenant
-// mode applied only when a brand-new local user is auto-created; it is resolved
-// by the caller from the shared auth.default_tenant_mode policy.
+// LoginWithOIDC accepts only pre-bound native accounts. Provisioning via
+// callback is disabled regardless of the default tenant provisioning mode.
 func (s *userService) LoginWithOIDC(
 	ctx context.Context,
 	code, redirectURI string,
@@ -567,25 +566,23 @@ func (s *userService) LoginWithOIDC(
 		return nil, err
 	}
 
-	userInfo, err := s.resolveOIDCUserInfo(ctx, cfg, tokenResp)
+	reader, ok := s.userRepo.(interface {
+		ResolveOIDCBinding(context.Context, map[string]any) (hboidc.Binding, error)
+	})
+	if !ok || strings.TrimSpace(tokenResp.IDToken) == "" {
+		return nil, hboidc.ErrUnbound
+	}
+	claims, err := s.verifyOIDCIDToken(ctx, cfg, tokenResp.IDToken)
 	if err != nil {
-		return nil, err
+		return nil, hboidc.ErrUnbound
 	}
-	if strings.TrimSpace(userInfo.Email) == "" {
-		return nil, errors.New("OIDC provider did not return email")
+	bound, err := reader.ResolveOIDCBinding(ctx, claims)
+	if err != nil {
+		return nil, hboidc.ErrUnbound
 	}
-
-	user, err := s.userRepo.GetUserByEmail(ctx, userInfo.Email)
-	if err != nil && !isUserLookupNotFound(err) {
-		return nil, fmt.Errorf("failed to query user by email: %w", err)
-	}
-	isNewUser := false
-	if isUserLookupNotFound(err) || user == nil {
-		user, err = s.provisionOIDCUser(ctx, userInfo, provisioning)
-		if err != nil {
-			return nil, err
-		}
-		isNewUser = true
+	user, err := s.userRepo.GetUserByID(ctx, bound.UserID)
+	if err != nil || user == nil || user.ID != bound.UserID {
+		return nil, hboidc.ErrUnbound
 	}
 
 	if !user.IsActive {
@@ -595,6 +592,10 @@ func (s *userService) LoginWithOIDC(
 	// Resolve target tenant once so the JWT claim and the tenant we
 	// return below stay in sync; see Login for the rationale.
 	resolvedTenantID := s.resolveLoginTenantID(ctx, user)
+	current, err := reader.ResolveOIDCBinding(ctx, claims)
+	if err != nil || current != bound {
+		return nil, hboidc.ErrUnbound
+	}
 	accessToken, refreshToken, err := s.generateTokensForTenant(ctx, user, resolvedTenantID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate local tokens: %w", err)
@@ -621,7 +622,7 @@ func (s *userService) LoginWithOIDC(
 		Memberships:  memberships,
 		Token:        accessToken,
 		RefreshToken: refreshToken,
-		IsNewUser:    isNewUser,
+		IsNewUser:    false,
 	}, nil
 }
 

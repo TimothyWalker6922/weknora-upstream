@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Tencent/WeKnora/internal/application/hboidc"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"gorm.io/gorm"
@@ -469,4 +470,13 @@ func (r *authTokenRepository) DeleteExpiredTokens(ctx context.Context) error {
 // RevokeTokensByUserID revokes all tokens for a user
 func (r *authTokenRepository) RevokeTokensByUserID(ctx context.Context, userID string) error {
 	return r.db.WithContext(ctx).Model(&types.AuthToken{}).Where("user_id = ?", userID).Update("is_revoked", true).Error
+}
+
+// ResolveOIDCBinding reads the local projection using the native database only.
+func (r *userRepository) ResolveOIDCBinding(ctx context.Context, verified map[string]any) (hboidc.Binding, error) {
+	db, err := r.db.DB()
+	if err != nil {
+		return hboidc.Binding{}, err
+	}
+	return hboidc.Resolve(ctx, db, verified)
 }
