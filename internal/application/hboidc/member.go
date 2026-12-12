@@ -112,6 +112,19 @@ func reconcileMember(ctx context.Context, db *sql.DB, issuer string, c MemberCha
 		return zero, err
 	}
 	defer tx.Rollback()
+	r, err := memberInTx(ctx, tx, issuer, c, observeOnly)
+	if err != nil {
+		return zero, err
+	}
+	if err = tx.Commit(); err != nil {
+		return zero, ErrOutcomeUnknown
+	}
+	return r, nil
+}
+
+func memberInTx(ctx context.Context, tx *sql.Tx, issuer string, c MemberChange, observeOnly bool) (MemberReceipt, error) {
+	var zero MemberReceipt
+	var err error
 	// Serialize with account retirement and all other projections for this user.
 	var live bool
 	err = tx.QueryRowContext(ctx, `SELECT b.revoked_at IS NULL AND b.valid_until>clock_timestamp()
@@ -155,9 +168,6 @@ func reconcileMember(ctx context.Context, db *sql.DB, issuer string, c MemberCha
 		if !live {
 			return zero, ErrUnbound
 		}
-	}
-	if err = tx.Commit(); err != nil {
-		return zero, ErrOutcomeUnknown
 	}
 	return MemberReceipt{c, changed}, nil
 }

@@ -61,8 +61,20 @@ func Reconcile(ctx context.Context, db *sql.DB, issuer string, c Change) (Receip
 		return Receipt{}, err
 	}
 	defer tx.Rollback()
+	r, err := reconcileInTx(ctx, tx, issuer, c, false)
+	if err != nil {
+		return Receipt{}, err
+	}
+	if err = tx.Commit(); err != nil {
+		return Receipt{}, ErrOutcomeUnknown
+	}
+	return r, nil
+}
+
+func reconcileInTx(ctx context.Context, tx *sql.Tx, issuer string, c Change, observe bool) (Receipt, error) {
+	var err error
 	var changed bool
-	if c.Previous == 0 {
+	if !observe && c.Previous == 0 {
 		// A first observation may already be a withdrawal. The terminal
 		// row prevents a delayed enrollment from restoring access.
 		result, err := tx.ExecContext(ctx, `INSERT INTO public.hb_oidc_binding(issuer,subject,native_user_id,revision,valid_until,revoked_at)
@@ -108,7 +120,7 @@ func Reconcile(ctx context.Context, db *sql.DB, issuer string, c Change) (Receip
 		}
 	}
 	if r.Revision != c.Revision {
-		if r.Revision != c.Previous || r.Revoked || c.Revoke && !expiry.Equal(c.ValidUntil) {
+		if observe || r.Revision != c.Previous || r.Revoked || c.Revoke && !expiry.Equal(c.ValidUntil) {
 			return Receipt{}, ErrUnbound
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE public.hb_oidc_binding SET revision=$3,valid_until=$4,
@@ -124,9 +136,6 @@ func Reconcile(ctx context.Context, db *sql.DB, issuer string, c Change) (Receip
 	}
 	if !previous.Valid || previous.Int64 != c.Previous || r.Revision != c.Revision || r.Revoked != c.Revoke || !expiry.Equal(c.ValidUntil) || !live && !c.Revoke {
 		return Receipt{}, ErrUnbound
-	}
-	if err = tx.Commit(); err != nil {
-		return Receipt{}, ErrOutcomeUnknown
 	}
 	r.Changed = changed
 	return r, nil
