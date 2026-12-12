@@ -10,17 +10,17 @@ import (
 	"time"
 )
 
-func TestNativeProjectionSync(t *testing.T) {
+func projectionDB(t *testing.T, name string) (*sql.DB, context.Context, func(string), func(string) string) {
 	if os.Getenv("HB_TEST_OIDC_PG") != "isolated" {
 		t.Skip("requires isolated native PG17")
 	}
-	db, err := sql.Open("pgx", "dbname=hb_oidc_sync_test sslmode=disable")
+	db, err := sql.Open("pgx", "dbname="+name+" sslmode=disable")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
+	t.Cleanup(cancel)
 	run := func(query string) {
 		t.Helper()
 		if _, err := db.ExecContext(ctx, query); err != nil {
@@ -41,6 +41,11 @@ func TestNativeProjectionSync(t *testing.T) {
 	run(strings.ReplaceAll(auth, "uuid_generate_v4()", "gen_random_uuid()"))
 	run(ddl("000138_hb_oidc_binding"))
 	run(ddl("000139_hb_oidc_revocation"))
+	return db, ctx, run, ddl
+}
+
+func TestNativeProjectionSync(t *testing.T) {
+	db, ctx, run, _ := projectionDB(t, "hb_oidc_sync_test")
 	const uid = "11111111-1111-4111-8111-111111111111"
 	const other = "22222222-2222-4222-8222-222222222222"
 	const issuer = "https://id.invalid"
