@@ -480,3 +480,35 @@ func (r *userRepository) ResolveOIDCBinding(ctx context.Context, verified map[st
 	}
 	return hboidc.Resolve(ctx, db, verified)
 }
+
+// WithOIDCBinding serializes native token persistence with binding changes
+// and account disablement. No provider or tenant requests inside the lock.
+func (r *authTokenRepository) WithOIDCBinding(ctx context.Context, claims map[string]any, expected hboidc.Binding, issue func(interfaces.AuthTokenRepository) error) error {
+	issuer, _ := claims["iss"].(string)
+	subject, _ := claims["sub"].(string)
+	if issuer == "" || subject == "" || issuer != strings.TrimSpace(issuer) || subject != strings.TrimSpace(subject) {
+		return hboidc.ErrUnbound
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		check := func() error {
+			var current hboidc.Binding
+			err := tx.Raw(`SELECT b.native_user_id::text,b.revision
+ FROM public.hb_oidc_binding b JOIN public.users u ON u.id=b.native_user_id::text
+ WHERE b.issuer=? AND b.subject=? AND b.revoked_at IS NULL
+ AND b.valid_until>clock_timestamp() AND u.is_active AND u.deleted_at IS NULL
+ FOR SHARE OF b,u`, issuer, subject).Row().Scan(&current.UserID, &current.Revision)
+			if err != nil || current != expected {
+				return hboidc.ErrUnbound
+			}
+			return nil
+		}
+		if err := check(); err != nil {
+			return err
+		}
+		if err := issue(&authTokenRepository{db: tx}); err != nil {
+			return err
+		}
+		// A binding can expire while the token writes wait, even under row locks.
+		return check()
+	})
+}

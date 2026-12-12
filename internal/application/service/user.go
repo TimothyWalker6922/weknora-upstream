@@ -592,11 +592,7 @@ func (s *userService) LoginWithOIDC(
 	// Resolve target tenant once so the JWT claim and the tenant we
 	// return below stay in sync; see Login for the rationale.
 	resolvedTenantID := s.resolveLoginTenantID(ctx, user)
-	current, err := reader.ResolveOIDCBinding(ctx, claims)
-	if err != nil || current != bound {
-		return nil, hboidc.ErrUnbound
-	}
-	accessToken, refreshToken, err := s.generateTokensForTenant(ctx, user, resolvedTenantID)
+	accessToken, refreshToken, err := s.issueOIDCPair(ctx, user, resolvedTenantID, claims, bound)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate local tokens: %w", err)
 	}
@@ -2271,4 +2267,27 @@ func isUserLookupNotFound(err error) bool {
 		return false
 	}
 	return errors.Is(err, apprepo.ErrUserNotFound) || strings.Contains(strings.ToLower(err.Error()), "user not found")
+}
+
+// issueOIDCPair uses a transaction-local service copy. Never replace the shared
+// service's token repository while handling concurrent requests.
+func (s *userService) issueOIDCPair(ctx context.Context, user *types.User, tenant uint64, claims map[string]any, bound hboidc.Binding) (string, string, error) {
+	writer, ok := s.tokenRepo.(interface {
+		WithOIDCBinding(context.Context, map[string]any, hboidc.Binding, func(interfaces.AuthTokenRepository) error) error
+	})
+	if !ok || user == nil || !user.IsActive || user.ID != bound.UserID {
+		return "", "", hboidc.ErrUnbound
+	}
+	var access, refresh string
+	err := writer.WithOIDCBinding(ctx, claims, bound, func(repo interfaces.AuthTokenRepository) error {
+		scoped := *s
+		scoped.tokenRepo = repo
+		var err error
+		access, refresh, err = scoped.generateTokensForTenant(ctx, user, tenant)
+		return err
+	})
+	if err != nil {
+		return "", "", err
+	}
+	return access, refresh, nil
 }
