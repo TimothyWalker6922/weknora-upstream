@@ -56,7 +56,7 @@ func TestOIDCBindingPair(t *testing.T) {
 	run(read("000138_hb_oidc_binding"))
 	rbac, _, _ := strings.Cut(read("000043_tenant_rbac"), "-- 2. Backfill")
 	run(rbac)
-	for _, name := range []string{"000044_audit_log", "000049_user_preferences", "000053_system_admin_and_settings", "000140_hb_member_projection"} {
+	for _, name := range []string{"000044_audit_log", "000049_user_preferences", "000053_system_admin_and_settings", "000140_hb_member_projection", "000141_hb_workspace_projection"} {
 		run(read(name))
 	}
 	run("INSERT INTO tenants(id,name,api_key,business) VALUES (1,'home','unused','test'),(2,'peer','unused','test')")
@@ -78,7 +78,8 @@ func TestOIDCBindingPair(t *testing.T) {
 		t.Fatal("cannot read fixture binding")
 	}
 	target := uint64(0)
-	issue := func() (string, string, error) { return s.issueOIDCPair(ctx, user, target, claims, bound) }
+	var epoch int64
+	issue := func() (string, string, error) { return s.issueOIDCPair(ctx, user, target, epoch, claims, bound) }
 	count := func(want int) {
 		t.Helper()
 		var n int
@@ -101,6 +102,11 @@ func TestOIDCBindingPair(t *testing.T) {
 		t.Fatal("refresh constraint not reached")
 	}
 	run("ALTER TABLE auth_tokens DROP CONSTRAINT reject_refresh")
+	run("ALTER TABLE hb_workspace_session ADD CONSTRAINT reject_scope CHECK(epoch<>0)")
+	if !errors.As(deny(), &constraint) || constraint.ConstraintName != "reject_scope" {
+		t.Fatal("workspace proof insertion failure did not roll back session")
+	}
+	run("ALTER TABLE hb_workspace_session DROP CONSTRAINT reject_scope")
 
 	// The login resolved a peer before retirement. Delayed issuance must
 	// observe the withdrawal under the same lock as the binding.
@@ -110,6 +116,22 @@ func TestOIDCBindingPair(t *testing.T) {
 		t.Fatal(err)
 	}
 	target = 2
+	epoch = 1
+	deny() // Membership alone has no current workspace epoch.
+	selection := hboidc.WorkspaceChange{Subject: "fixture", UserID: uid, TenantID: 2, BindingRevision: 1, MemberRevision: 1, Epoch: 1, ValidUntil: time.Now().UTC().Truncate(time.Second).Add(30 * time.Second)}
+	if receipt, err := hboidc.ReconcileWorkspace(ctx, pool, "https://id.invalid", selection); err != nil || !receipt.Changed {
+		t.Fatal("workspace selection failed", err)
+	}
+	// A legacy session record without an issuance epoch must not gain
+	// managed status just because the account has a live selection.
+	run("INSERT INTO auth_tokens(user_id,token,token_type,expires_at) VALUES ('" + uid + "','unscoped-fixture','access_token',now()+interval '1 minute')")
+	if record, err := s.tokenRepo.GetTokenByValue(ctx, "unscoped-fixture"); err != nil || !record.IsRevoked {
+		t.Fatal("unscoped session appeared active", err)
+	}
+	run("DELETE FROM auth_tokens WHERE token='unscoped-fixture'")
+	epoch = 2
+	deny()
+	epoch = 1
 	run("UPDATE tenants SET status='disabled' WHERE id=2")
 	deny()
 	run("UPDATE tenants SET status='active' WHERE id=2")
@@ -129,6 +151,7 @@ func TestOIDCBindingPair(t *testing.T) {
 	target = 1
 	deny()
 	target = 0
+	epoch = 0
 	deny()
 	run("UPDATE users SET tenant_id=NULL")
 	run("UPDATE users SET is_active=false")

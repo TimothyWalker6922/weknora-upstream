@@ -569,6 +569,7 @@ func (s *userService) LoginWithOIDC(
 
 	reader, ok := s.userRepo.(interface {
 		ResolveOIDCBinding(context.Context, map[string]any) (hboidc.Binding, error)
+		ResolveOIDCWorkspace(context.Context, string) (uint64, int64, error)
 	})
 	if !ok || strings.TrimSpace(tokenResp.IDToken) == "" {
 		return nil, hboidc.ErrUnbound
@@ -590,10 +591,15 @@ func (s *userService) LoginWithOIDC(
 		return &types.OIDCCallbackResponse{Success: false, Message: "Account is disabled"}, nil
 	}
 
-	// Resolve target tenant once so the JWT claim and the tenant we
-	// return below stay in sync; see Login for the rationale.
-	resolvedTenantID := s.resolveLoginTenantID(ctx, user)
-	accessToken, refreshToken, err := s.issueOIDCPair(ctx, user, resolvedTenantID, claims, bound)
+	var resolvedTenantID uint64
+	var epoch int64
+	if user.TenantID != 0 {
+		resolvedTenantID, epoch, err = reader.ResolveOIDCWorkspace(ctx, user.ID)
+		if err != nil || resolvedTenantID == 0 || epoch <= 0 {
+			return nil, hboidc.ErrUnbound
+		}
+	}
+	accessToken, refreshToken, err := s.issueOIDCPair(ctx, user, resolvedTenantID, epoch, claims, bound)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate local tokens: %w", err)
 	}
@@ -2320,15 +2326,15 @@ func isUserLookupNotFound(err error) bool {
 
 // issueOIDCPair uses a transaction-local service copy. Never replace the shared
 // service's token repository while handling concurrent requests.
-func (s *userService) issueOIDCPair(ctx context.Context, user *types.User, tenant uint64, claims map[string]any, bound hboidc.Binding) (string, string, error) {
+func (s *userService) issueOIDCPair(ctx context.Context, user *types.User, tenant uint64, epoch int64, claims map[string]any, bound hboidc.Binding) (string, string, error) {
 	writer, ok := s.tokenRepo.(interface {
-		WithOIDCBinding(context.Context, map[string]any, hboidc.Binding, uint64, func(interfaces.AuthTokenRepository) error) error
+		WithOIDCBinding(context.Context, map[string]any, hboidc.Binding, uint64, int64, func(interfaces.AuthTokenRepository) error) error
 	})
 	if !ok || user == nil || !user.IsActive || user.ID != bound.UserID {
 		return "", "", hboidc.ErrUnbound
 	}
 	var access, refresh string
-	err := writer.WithOIDCBinding(ctx, claims, bound, tenant, func(repo interfaces.AuthTokenRepository) error {
+	err := writer.WithOIDCBinding(ctx, claims, bound, tenant, epoch, func(repo interfaces.AuthTokenRepository) error {
 		scoped := *s
 		scoped.tokenRepo = repo
 		var err error

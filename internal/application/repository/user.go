@@ -409,6 +409,9 @@ func (r *userRepository) SearchUsers(ctx context.Context, query string, limit in
 // authTokenRepository implements auth token repository interface
 type authTokenRepository struct {
 	db *gorm.DB
+	// Only populated on the transaction-local OIDC writer.
+	binding hboidc.Binding
+	epoch   int64
 }
 
 // NewAuthTokenRepository creates a new auth token repository
@@ -418,7 +421,18 @@ func NewAuthTokenRepository(db *gorm.DB) interfaces.AuthTokenRepository {
 
 // CreateToken creates an auth token
 func (r *authTokenRepository) CreateToken(ctx context.Context, token *types.AuthToken) error {
-	return r.db.WithContext(ctx).Create(token).Error
+	db := r.db.WithContext(ctx)
+	if err := db.Create(token).Error; err != nil {
+		return err
+	}
+	if r.binding.UserID == "" {
+		return nil
+	}
+	if token.UserID != r.binding.UserID {
+		return hboidc.ErrUnbound
+	}
+	return db.Exec(`INSERT INTO public.hb_workspace_session(token_id,user_id,binding_revision,epoch)
+ VALUES (?,?,?,?)`, token.ID, token.UserID, r.binding.Revision, r.epoch).Error
 }
 
 // sessionRead evaluates binding expiry in the same native PG statement.
@@ -433,7 +447,14 @@ func (r *authTokenRepository) sessionRead(ctx context.Context) *gorm.DB {
         (auth_tokens.is_revoked OR EXISTS (
             SELECT 1 FROM public.hb_oidc_binding b
             WHERE b.native_user_id::text=auth_tokens.user_id
-            AND (b.revoked_at IS NOT NULL OR b.valid_until<=clock_timestamp())
+            AND (b.revoked_at IS NOT NULL OR b.valid_until<=clock_timestamp()
+             OR NOT EXISTS (SELECT FROM public.users u
+               JOIN public.hb_workspace_session s ON s.user_id::text=u.id
+               WHERE u.id=b.native_user_id::text AND s.token_id=auth_tokens.id AND s.binding_revision=b.revision
+               AND u.is_active AND u.deleted_at IS NULL AND NOT u.is_system_admin AND NOT u.can_access_all_tenants
+               AND ((s.epoch=0 AND COALESCE(u.tenant_id,0)=0 AND NOT EXISTS
+                 (SELECT FROM public.hb_workspace_projection w WHERE w.user_id=b.native_user_id))
+                 OR EXISTS (SELECT FROM public.hb_live_workspace v WHERE v.user_id=b.native_user_id AND v.epoch=s.epoch))))
         )) AS is_revoked`)
 }
 
@@ -499,9 +520,20 @@ func (r *userRepository) ResolveOIDCBinding(ctx context.Context, verified map[st
 	return hboidc.Resolve(ctx, db, verified)
 }
 
+// ResolveOIDCWorkspace never selects a tenant from profile preferences.
+func (r *userRepository) ResolveOIDCWorkspace(ctx context.Context, id string) (uint64, int64, error) {
+	var tenant uint64
+	var epoch int64
+	err := r.db.WithContext(ctx).Raw(`SELECT tenant_id,epoch FROM public.hb_live_workspace WHERE user_id=?`, id).Row().Scan(&tenant, &epoch)
+	if err != nil {
+		return 0, 0, hboidc.ErrUnbound
+	}
+	return tenant, epoch, nil
+}
+
 // WithOIDCBinding serializes native token persistence with binding changes
 // and account disablement. No provider or tenant requests inside the lock.
-func (r *authTokenRepository) WithOIDCBinding(ctx context.Context, claims map[string]any, expected hboidc.Binding, tenant uint64, issue func(interfaces.AuthTokenRepository) error) error {
+func (r *authTokenRepository) WithOIDCBinding(ctx context.Context, claims map[string]any, expected hboidc.Binding, tenant uint64, epoch int64, issue func(interfaces.AuthTokenRepository) error) error {
 	issuer, _ := claims["iss"].(string)
 	subject, _ := claims["sub"].(string)
 	if issuer == "" || subject == "" || issuer != strings.TrimSpace(issuer) || subject != strings.TrimSpace(subject) {
@@ -520,25 +552,18 @@ func (r *authTokenRepository) WithOIDCBinding(ctx context.Context, claims map[st
 			if err != nil || current != expected || (tenant == 0 && home != 0) {
 				return hboidc.ErrUnbound
 			}
-			// Tenant resolution ran before this transaction. A withdrawal may
-			// have committed since then. Require the exact managed peer while
-			// holding the binding lock shared with membership reconciliation.
+			// Hold the exact active selection until both writes have committed.
 			if tenant == 0 {
+				var empty bool
+				if epoch != 0 || tx.Raw("SELECT NOT EXISTS (SELECT FROM public.hb_workspace_projection WHERE user_id=?)", current.UserID).Row().Scan(&empty) != nil || !empty {
+					return hboidc.ErrUnbound
+				}
 				return nil
 			}
-			if home <= 0 || uint64(home) == tenant {
-				return hboidc.ErrUnbound
-			}
-			var revision int64
-			err = tx.Raw(`SELECT p.revision FROM public.hb_member_projection p
- JOIN public.tenant_members m ON m.id=p.member_id AND m.user_id=p.user_id::text AND m.tenant_id=p.tenant_id
- JOIN public.tenants t ON t.id=p.tenant_id
- WHERE p.user_id=? AND p.tenant_id=? AND p.binding_revision=?
- AND m.role=p.role AND p.role IN ('viewer','contributor')
- AND m.status='active' AND m.deleted_at IS NULL
- AND t.status='active' AND t.deleted_at IS NULL
- FOR SHARE OF p,m,t`, current.UserID, tenant, current.Revision).Row().Scan(&revision)
-			if err != nil || revision <= 0 {
+			var active int64
+			err = tx.Raw(`SELECT epoch FROM public.hb_live_workspace
+                WHERE user_id=? AND tenant_id=? AND epoch=? FOR SHARE`, current.UserID, tenant, epoch).Row().Scan(&active)
+			if err != nil || active <= 0 {
 				return hboidc.ErrUnbound
 			}
 			return nil
@@ -546,7 +571,7 @@ func (r *authTokenRepository) WithOIDCBinding(ctx context.Context, claims map[st
 		if err := check(); err != nil {
 			return err
 		}
-		if err := issue(&authTokenRepository{db: tx}); err != nil {
+		if err := issue(&authTokenRepository{db: tx, binding: expected, epoch: epoch}); err != nil {
 			return err
 		}
 		// A binding can expire while the token writes wait, even under row locks.
@@ -579,7 +604,14 @@ func (r *authTokenRepository) RotateManagedRefresh(ctx context.Context, userID, 
 		return true, hboidc.ErrUnbound
 	}
 	claims := map[string]any{"iss": issuer, "sub": subject}
-	err = r.WithOIDCBinding(ctx, claims, bound, tenant, func(repo interfaces.AuthTokenRepository) error {
+	var epoch int64
+	if tenant != 0 {
+		err = r.db.WithContext(ctx).Raw("SELECT epoch FROM public.hb_live_workspace WHERE user_id=? AND tenant_id=?", userID, tenant).Row().Scan(&epoch)
+		if err != nil {
+			return true, hboidc.ErrUnbound
+		}
+	}
+	err = r.WithOIDCBinding(ctx, claims, bound, tenant, epoch, func(repo interfaces.AuthTokenRepository) error {
 		scoped, ok := repo.(*authTokenRepository)
 		if !ok {
 			return hboidc.ErrUnbound

@@ -108,6 +108,14 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 			t.Fatal("managed workspace callback failed")
 		}
 	}
+	selection := hboidc.WorkspaceChange{Subject: subject, UserID: uid, TenantID: 2, BindingRevision: 1, MemberRevision: 1, Epoch: 7, ValidUntil: change.ValidUntil}
+	selectPeer := func() {
+		t.Helper()
+		if receipt, err := hboidc.ReconcileWorkspace(ctx, pool, issuer, selection); err != nil || !receipt.Changed || receipt.WorkspaceChange != selection {
+			t.Fatal("workspace selection failed", err)
+		}
+	}
+	selectPeer()
 	peer(2)
 	// A native client has no HB workspace transition receipt. Even selecting
 	// its current workspace must not mint a second, unmanaged session.
@@ -182,6 +190,21 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 		t.Fatal("renewal changed workspace")
 	}
 	result.Token, result.RefreshToken = next, renewed
+	// The active pair must be tied to its original epoch, including after renewal.
+	var matched bool
+	if err := pool.QueryRowContext(ctx, `SELECT count(*)=3 AND bool_and(s.epoch=7 AND s.binding_revision=1)
+      FROM hb_workspace_session s JOIN auth_tokens t ON t.id=s.token_id
+      WHERE s.user_id=$1 AND NOT t.is_revoked AND s.epoch>0`, uid).Scan(&matched); err != nil || !matched {
+		t.Fatal("renewal lost workspace proof", err)
+	}
+	run("UPDATE tenant_members SET role='contributor' WHERE user_id=$1 AND tenant_id=2", uid)
+	if _, _, err := s.ValidateToken(ctx, next); err == nil || err.Error() != "token is revoked" {
+		t.Fatal("role drift did not block access")
+	}
+	if _, _, err := s.RefreshToken(ctx, renewed); err == nil || err.Error() != "refresh token is revoked" {
+		t.Fatal("role drift did not block renewal")
+	}
+	run("UPDATE tenant_members SET role='viewer' WHERE user_id=$1 AND tenant_id=2", uid)
 	member.Previous, member.Revision, member.Role = 1, 2, "revoked"
 	project()
 	if _, _, err := s.ValidateToken(ctx, result.Token); err == nil || err.Error() != "token is revoked" {
@@ -192,7 +215,10 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 	}
 	member.Previous, member.Revision, member.Role = 2, 3, "contributor"
 	project()
-	run("UPDATE users SET preferences='{\"last_active_tenant_id\":2}' WHERE id=$1", uid)
+	selection.Previous, selection.Epoch, selection.MemberRevision = 7, 8, 3
+	selectPeer()
+	// A stale profile preference cannot move the current selection.
+	run("UPDATE users SET preferences='{\"last_active_tenant_id\":1}' WHERE id=$1", uid)
 	peer(3)
 	change.Previous, change.Revision, change.Revoke = 1, 2, true
 	verifyReceipt(true)
