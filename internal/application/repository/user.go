@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -550,4 +552,49 @@ func (r *authTokenRepository) WithOIDCBinding(ctx context.Context, claims map[st
 		// A binding can expire while the token writes wait, even under row locks.
 		return check()
 	})
+}
+
+// RotateManagedRefresh binds renewal to the original signed workspace.
+// A managed identity can never fall back to the legacy preference path.
+// Only the native record ID is needed to consume the verified refresh.
+func (r *authTokenRepository) RotateManagedRefresh(ctx context.Context, userID, refreshID, workspace string, issue func(interfaces.AuthTokenRepository, uint64) error) (bool, error) {
+	if r.db.Dialector.Name() != "postgres" {
+		if workspace != "" {
+			return true, hboidc.ErrUnbound
+		}
+		return false, nil
+	}
+	var issuer, subject string
+	bound := hboidc.Binding{UserID: userID}
+	err := r.db.WithContext(ctx).Raw(`SELECT issuer,subject,revision FROM public.hb_oidc_binding
+ WHERE native_user_id::text=?`, userID).Row().Scan(&issuer, &subject, &bound.Revision)
+	if errors.Is(err, sql.ErrNoRows) && workspace == "" {
+		return false, nil
+	}
+	if err != nil {
+		return true, hboidc.ErrUnbound
+	}
+	tenant, err := strconv.ParseUint(workspace, 10, 31)
+	if err != nil || strconv.FormatUint(tenant, 10) != workspace {
+		return true, hboidc.ErrUnbound
+	}
+	claims := map[string]any{"iss": issuer, "sub": subject}
+	err = r.WithOIDCBinding(ctx, claims, bound, tenant, func(repo interfaces.AuthTokenRepository) error {
+		scoped, ok := repo.(*authTokenRepository)
+		if !ok {
+			return hboidc.ErrUnbound
+		}
+		result := scoped.db.WithContext(ctx).Exec(`UPDATE public.auth_tokens
+ SET is_revoked=true,updated_at=clock_timestamp()
+ WHERE id=? AND user_id=? AND token_type='refresh_token'
+ AND NOT is_revoked AND expires_at>clock_timestamp()`, refreshID, userID)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return hboidc.ErrUnbound
+		}
+		return issue(repo, tenant)
+	})
+	return true, err
 }

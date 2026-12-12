@@ -109,6 +109,61 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 		}
 	}
 	peer(2)
+	// A failed second insert must leave the original pair usable. A
+	// preference update in a separate tab cannot move a renewing session.
+	run("ALTER TABLE auth_tokens ADD CONSTRAINT reject_new_refresh CHECK(token_type<>'refresh_token' OR is_revoked) NOT VALID")
+	if a, b, err := s.RefreshToken(ctx, result.RefreshToken); err == nil || a != "" || b != "" {
+		t.Fatal("refresh write failure not propagated")
+	}
+	run("ALTER TABLE auth_tokens DROP CONSTRAINT reject_new_refresh")
+	var count int
+	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM auth_tokens WHERE user_id=$1", uid).Scan(&count); err != nil || count != 4 {
+		t.Fatal("partial pair persisted after failed renewal")
+	}
+	for _, value := range []string{result.Token, result.RefreshToken} {
+		row, err := s.tokenRepo.GetTokenByValue(ctx, value)
+		if err != nil || row.IsRevoked {
+			t.Fatal("old pair lost on failed renewal")
+		}
+	}
+	run("UPDATE users SET preferences='{}' WHERE id=$1", uid)
+	type rotation struct {
+		access, refresh string
+		err             error
+	}
+	outcomes := make(chan rotation, 2)
+	original := result.RefreshToken
+	for i := 0; i < 2; i++ {
+		go func() {
+			a, b, e := s.RefreshToken(ctx, original)
+			outcomes <- rotation{a, b, e}
+		}()
+	}
+	var next, renewed string
+	for i := 0; i < 2; i++ {
+		outcome := <-outcomes
+		if outcome.err != nil {
+			if outcome.access != "" || outcome.refresh != "" {
+				t.Fatal("failed renewal returned credentials")
+			}
+			continue
+		}
+		if next != "" || outcome.access == "" || outcome.refresh == "" {
+			t.Fatal("expected one complete renewal")
+		}
+		next, renewed = outcome.access, outcome.refresh
+	}
+	if next == "" {
+		t.Fatal("active managed renewal failed")
+	}
+	old, err := s.tokenRepo.GetTokenByValue(ctx, result.RefreshToken)
+	if err != nil || !old.IsRevoked {
+		t.Fatal("renewal did not retire original refresh")
+	}
+	if account, tenant, err := s.ValidateToken(ctx, next); err != nil || account == nil || account.ID != uid || tenant != 2 {
+		t.Fatal("renewal changed workspace")
+	}
+	result.Token, result.RefreshToken = next, renewed
 	member.Previous, member.Revision, member.Role = 1, 2, "revoked"
 	project()
 	if _, _, err := s.ValidateToken(ctx, result.Token); err == nil || err.Error() != "token is revoked" {
@@ -134,7 +189,7 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 		t.Fatal("revoked subject was not refused")
 	}
 	var n int
-	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM auth_tokens WHERE user_id=$1 AND is_revoked", uid).Scan(&n); err != nil || n != 6 {
+	if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM auth_tokens WHERE user_id=$1 AND is_revoked", uid).Scan(&n); err != nil || n != 8 {
 		t.Fatal("unexpected native session count")
 	}
 }

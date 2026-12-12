@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1203,6 +1204,10 @@ func (s *userService) generateTokensForTenant(
 	user *types.User,
 	activeTenantID uint64,
 ) (accessToken, refreshToken string, err error) {
+	return s.persistSessionPair(ctx, user, activeTenantID, false)
+}
+
+func (s *userService) persistSessionPair(ctx context.Context, user *types.User, activeTenantID uint64, managed bool) (accessToken, refreshToken string, err error) {
 	// Generate access token (expires in 24 hours)
 	accessClaims := jwt.MapClaims{
 		"jti":       uuid.New().String(),
@@ -1229,6 +1234,9 @@ func (s *userService) generateTokensForTenant(
 		"type":    "refresh",
 	}
 
+	if managed {
+		refreshClaims["managed_workspace"] = strconv.FormatUint(activeTenantID, 10)
+	}
 	refreshTokenObj := jwt.NewWithClaims(jwt.SigningMethodHS256, refreshClaims)
 	refreshToken, err = refreshTokenObj.SignedString([]byte(getJwtSecret()))
 	if err != nil {
@@ -1593,6 +1601,29 @@ func (s *userService) RefreshToken(
 	}
 
 	// Revoke old refresh token
+	workspace, _ := claims["managed_workspace"].(string)
+	if user == nil || !user.IsActive || user.ID != userID || tokenRecord.UserID != userID {
+		return "", "", hboidc.ErrUnbound
+	}
+	if writer, ok := s.tokenRepo.(interface {
+		RotateManagedRefresh(context.Context, string, string, string, func(interfaces.AuthTokenRepository, uint64) error) (bool, error)
+	}); ok {
+		handled, rotateErr := writer.RotateManagedRefresh(ctx, userID, tokenRecord.ID, workspace, func(repo interfaces.AuthTokenRepository, tenant uint64) error {
+			scoped := *s
+			scoped.tokenRepo = repo
+			accessToken, newRefreshToken, err = scoped.persistSessionPair(ctx, user, tenant, true)
+			return err
+		})
+		if rotateErr != nil {
+			return "", "", rotateErr
+		}
+		if handled {
+			return accessToken, newRefreshToken, nil
+		}
+	}
+	if workspace != "" {
+		return "", "", hboidc.ErrUnbound
+	}
 	tokenRecord.IsRevoked = true
 	_ = s.tokenRepo.UpdateToken(ctx, tokenRecord)
 
@@ -2285,7 +2316,7 @@ func (s *userService) issueOIDCPair(ctx context.Context, user *types.User, tenan
 		scoped := *s
 		scoped.tokenRepo = repo
 		var err error
-		access, refresh, err = scoped.generateTokensForTenant(ctx, user, tenant)
+		access, refresh, err = scoped.persistSessionPair(ctx, user, tenant, true)
 		return err
 	})
 	if err != nil {
