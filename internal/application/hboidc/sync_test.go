@@ -1,0 +1,133 @@
+package hboidc
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestNativeProjectionSync(t *testing.T) {
+	if os.Getenv("HB_TEST_OIDC_PG") != "isolated" {
+		t.Skip("requires isolated native PG17")
+	}
+	db, err := sql.Open("pgx", "dbname=hb_oidc_sync_test sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	run := func(query string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ddl := func(name string) string {
+		b, err := os.ReadFile("../../../migrations/versioned/" + name + ".up.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	_, tenant, _ := strings.Cut(ddl("000000_init"), "CREATE TABLE IF NOT EXISTS tenants")
+	tenant, _, _ = strings.Cut(tenant, ");")
+	run("CREATE TABLE IF NOT EXISTS tenants" + tenant + ");")
+	auth, _, _ := strings.Cut(ddl("000001_agent"), "-- Section 2:")
+	run(strings.ReplaceAll(auth, "uuid_generate_v4()", "gen_random_uuid()"))
+	run(ddl("000138_hb_oidc_binding"))
+	run(ddl("000139_hb_oidc_revocation"))
+	const uid = "11111111-1111-4111-8111-111111111111"
+	const other = "22222222-2222-4222-8222-222222222222"
+	const issuer = "https://id.invalid"
+	run("INSERT INTO users(id,username,email,password_hash) VALUES ('" + uid + "','one','one@example.invalid','disabled'),('" + other + "','two','two@example.invalid','disabled')")
+	cmd := Change{Subject: "one", UserID: uid, Revision: 1, ValidUntil: time.Now().UTC().Truncate(time.Second).Add(time.Minute)}
+	deny := func(c Change) {
+		t.Helper()
+		if r, err := Reconcile(ctx, db, issuer, c); !errors.Is(err, ErrUnbound) || r != (Receipt{}) {
+			t.Fatalf("invalid projection accepted: %v", err)
+		}
+	}
+	for _, mutate := range []func(*Change){
+		func(c *Change) { c.UserID = "not-an-id" }, func(c *Change) { c.Subject = " " }, func(c *Change) { c.Subject = "a\x00b" },
+		func(c *Change) { c.Revision = 0 }, func(c *Change) { c.ValidUntil = time.Now().UTC().Truncate(time.Second).Add(-time.Minute) },
+		func(c *Change) { c.ValidUntil = c.ValidUntil.Add(time.Nanosecond) }, func(c *Change) { c.Previous = 1 },
+		func(c *Change) { c.UserID = "33333333-3333-4333-8333-333333333333" },
+	} {
+		bad := cmd
+		mutate(&bad)
+		deny(bad)
+	}
+	run("UPDATE users SET is_active=false")
+	deny(cmd)
+	run("UPDATE users SET is_active=true")
+	receipts := make(chan Receipt, 2)
+	for range 2 {
+		go func() {
+			r, err := Reconcile(ctx, db, issuer, cmd)
+			if err != nil {
+				t.Error(err)
+			}
+			receipts <- r
+		}()
+	}
+	a, b := <-receipts, <-receipts
+	if a.Changed == b.Changed || a.Binding != (Binding{uid, 1}) || b.Binding != a.Binding || a.Revoked || b.Revoked {
+		t.Fatal("concurrent duplicate not serialized")
+	}
+	bad := cmd
+	bad.Subject = "other"
+	deny(bad)
+	bad = cmd
+	bad.UserID = other
+	deny(bad)
+	bad = cmd
+	bad.ValidUntil = cmd.ValidUntil.Add(time.Second)
+	deny(bad)
+	bad = cmd
+	bad.Revision = 2
+	deny(bad)
+	update := cmd
+	update.Previous = 1
+	update.Revision = 3
+	update.ValidUntil = cmd.ValidUntil.Add(time.Minute)
+	if r, err := Reconcile(ctx, db, issuer, update); err != nil || !r.Changed || r.Revision != 3 {
+		t.Fatal("renewal", err)
+	}
+	deny(cmd)
+	revoke := update
+	revoke.Previous = 3
+	revoke.Revision = 4
+	revoke.Revoke = true
+	run("UPDATE users SET is_active=false")
+	for _, want := range []bool{true, false} {
+		r, err := Reconcile(ctx, db, issuer, revoke)
+		if err != nil || r.Changed != want || !r.Revoked || r.Revision != 4 {
+			t.Fatal("revocation", err)
+		}
+	}
+	run("UPDATE users SET is_active=true")
+	deny(update)
+	update.Previous = 4
+	update.Revision = 5
+	deny(update)
+	if _, err := Resolve(ctx, db, map[string]any{"iss": issuer, "sub": "one"}); !errors.Is(err, ErrUnbound) {
+		t.Fatal("revoked principal resolved")
+	}
+	// A withdrawal can arrive before the first scheduled enrollment.
+	// Preserve the terminal revision so a delayed enrollment cannot win.
+	withdrawn := Change{Subject: "withdrawn", UserID: other, Revision: 5, Revoke: true, ValidUntil: cmd.ValidUntil}
+	for _, want := range []bool{true, false} {
+		r, err := Reconcile(ctx, db, issuer, withdrawn)
+		if err != nil || !r.Revoked || r.Changed != want || r.Revision != 5 {
+			t.Fatal("early withdrawal not retained")
+		}
+	}
+	withdrawn.Revision = 1
+	withdrawn.Revoke = false
+	deny(withdrawn)
+}

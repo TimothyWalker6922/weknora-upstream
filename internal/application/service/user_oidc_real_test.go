@@ -68,12 +68,29 @@ func TestNativeOIDCRealCallback(t *testing.T) {
 	if result, err := login(0); !errors.Is(err, hboidc.ErrUnbound) || result != nil {
 		t.Fatal("unbound subject should be refused despite matching email")
 	}
-	run("INSERT INTO hb_oidc_binding VALUES ($1,$2,$3,1,clock_timestamp()+interval '1 minute',NULL)", issuer, subject, uid)
+	change := hboidc.Change{Subject: subject, UserID: uid, Revision: 1, ValidUntil: time.Now().UTC().Truncate(time.Second).Add(time.Minute)}
+	verifyReceipt := func(changed bool) {
+		t.Helper()
+		r, err := hboidc.Reconcile(ctx, pool, issuer, change)
+		if err != nil || r.UserID != uid || r.Revision != change.Revision || r.Changed != changed || r.Revoked != change.Revoke {
+			t.Fatal("callback projection not reconciled")
+		}
+	}
+	verifyReceipt(true)
 	result, err := login(1)
 	if err != nil || result == nil || !result.Success || result.User == nil || result.User.ID != uid || result.IsNewUser || result.Token == "" || result.RefreshToken == "" || result.Tenant != nil || len(result.Memberships) != 0 {
 		t.Fatal("bound tenantless callback failed")
 	}
-	run("UPDATE hb_oidc_binding SET revision=2, revoked_at=clock_timestamp() WHERE native_user_id=$1", uid)
+	verifyReceipt(false)
+	for _, value := range []string{result.Token, result.RefreshToken} {
+		record, err := s.tokenRepo.GetTokenByValue(ctx, value)
+		if err != nil || record.UserID != uid || record.IsRevoked {
+			t.Fatal("exact projection replay retired an active session")
+		}
+	}
+	change.Previous, change.Revision, change.Revoke = 1, 2, true
+	verifyReceipt(true)
+	verifyReceipt(false)
 	if _, _, err := s.ValidateToken(ctx, result.Token); err == nil || err.Error() != "token is revoked" {
 		t.Fatal("native access did not stop")
 	}
