@@ -419,10 +419,26 @@ func (r *authTokenRepository) CreateToken(ctx context.Context, token *types.Auth
 	return r.db.WithContext(ctx).Create(token).Error
 }
 
+// sessionRead evaluates binding expiry in the same native PG statement.
+// Expiry does not wait for a synchronization job. No token values are logged.
+func (r *authTokenRepository) sessionRead(ctx context.Context) *gorm.DB {
+	db := r.db.WithContext(ctx)
+	if db.Dialector.Name() != "postgres" {
+		return db
+	}
+	return db.Select(`auth_tokens.id, auth_tokens.user_id, auth_tokens.token,
+        auth_tokens.token_type, auth_tokens.expires_at, auth_tokens.created_at, auth_tokens.updated_at,
+        (auth_tokens.is_revoked OR EXISTS (
+            SELECT 1 FROM public.hb_oidc_binding b
+            WHERE b.native_user_id::text=auth_tokens.user_id
+            AND (b.revoked_at IS NOT NULL OR b.valid_until<=clock_timestamp())
+        )) AS is_revoked`)
+}
+
 // GetTokenByValue gets a token by its value
 func (r *authTokenRepository) GetTokenByValue(ctx context.Context, tokenValue string) (*types.AuthToken, error) {
 	var token types.AuthToken
-	if err := r.db.WithContext(ctx).Where("token = ?", tokenValue).First(&token).Error; err != nil {
+	if err := r.sessionRead(ctx).Where("token = ?", tokenValue).First(&token).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrTokenNotFound
 		}
@@ -434,7 +450,7 @@ func (r *authTokenRepository) GetTokenByValue(ctx context.Context, tokenValue st
 // GetTokenByID gets a token by its primary key
 func (r *authTokenRepository) GetTokenByID(ctx context.Context, id string) (*types.AuthToken, error) {
 	var token types.AuthToken
-	if err := r.db.WithContext(ctx).Where("id = ?", id).First(&token).Error; err != nil {
+	if err := r.sessionRead(ctx).Where("id = ?", id).First(&token).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrTokenNotFound
 		}
@@ -446,7 +462,7 @@ func (r *authTokenRepository) GetTokenByID(ctx context.Context, id string) (*typ
 // GetTokensByUserID gets all tokens for a user
 func (r *authTokenRepository) GetTokensByUserID(ctx context.Context, userID string) ([]*types.AuthToken, error) {
 	var tokens []*types.AuthToken
-	if err := r.db.WithContext(ctx).Where("user_id = ?", userID).Find(&tokens).Error; err != nil {
+	if err := r.sessionRead(ctx).Where("user_id = ?", userID).Find(&tokens).Error; err != nil {
 		return nil, err
 	}
 	return tokens, nil

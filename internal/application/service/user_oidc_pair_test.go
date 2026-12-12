@@ -54,6 +54,13 @@ func TestOIDCBindingPair(t *testing.T) {
 	auth, _, _ := strings.Cut(read("000001_agent"), "-- Section 2:")
 	run(strings.ReplaceAll(auth, "uuid_generate_v4()", "gen_random_uuid()"))
 	run(read("000138_hb_oidc_binding"))
+	upgrade := read("000139_hb_oidc_revocation")
+	down, err := os.ReadFile("../../../migrations/versioned/000139_hb_oidc_revocation.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(upgrade)
+	run(string(down))
 	const uid = "11111111-1111-4111-8111-111111111111"
 	run("INSERT INTO users (id,username,email,password_hash) VALUES ('" + uid + "','fixture','fixture@example.invalid','disabled')")
 	run("INSERT INTO hb_oidc_binding VALUES ('https://id.invalid','fixture','" + uid + "',1,clock_timestamp()+interval '1 minute',NULL)")
@@ -157,4 +164,97 @@ func TestOIDCBindingPair(t *testing.T) {
 			t.Fatal("stored pair mismatch")
 		}
 	}
+	// Changing the projection must invalidate both records atomically.
+	revoked := func(want int) {
+		t.Helper()
+		var got int
+		if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM auth_tokens WHERE is_revoked").Scan(&got); err != nil || got != want {
+			t.Fatalf("expected %d revoked records, got %d, error %v", want, got, err)
+		}
+	}
+	// Upgrade from a previously issued pair, without changing the projection.
+	oldAccess, oldRefresh := a, b
+	run(upgrade)
+	revoked(2)
+	if _, err := pool.ExecContext(ctx, string(down)); !errors.As(err, &constraint) || constraint.Code != "P0001" {
+		t.Fatal("nonempty downgrade must be refused")
+	}
+	a, b, err = issue()
+	if err != nil || a == "" || b == "" {
+		t.Fatal("active binding should survive upgrade")
+	}
+	count(4)
+	if oldAccess == a || oldRefresh == b {
+		t.Fatal("renewal must have distinct identities")
+	}
+	for _, value := range []string{a, b} {
+		row, err := s.tokenRepo.GetTokenByValue(ctx, value)
+		if err != nil || row.IsRevoked {
+			t.Fatal("new pair unavailable after upgrade")
+		}
+	}
+	revoked(2)
+	run("UPDATE hb_oidc_binding SET revision=2 WHERE subject='second'")
+	revoked(4)
+	bound.Revision = 2
+	a, b, err = issue()
+	if err != nil || a == "" || b == "" {
+		t.Fatal("renewed projection should allow new sign-in")
+	}
+	count(6)
+	revoked(4)
+	run("ALTER TABLE auth_tokens ADD CONSTRAINT keep_active CHECK (NOT is_revoked) NOT VALID")
+	_, err = pool.ExecContext(ctx, "UPDATE hb_oidc_binding SET revision=3, revoked_at=clock_timestamp() WHERE subject='second'")
+	if !errors.As(err, &constraint) || constraint.ConstraintName != "keep_active" {
+		t.Fatal("failed invalidation must abort the projection change")
+	}
+	run("ALTER TABLE auth_tokens DROP CONSTRAINT keep_active")
+	if current, err := hboidc.Resolve(ctx, pool, claims); err != nil || current != bound {
+		t.Fatal("projection changed after rollback")
+	}
+	revoked(4)
+	run("UPDATE hb_oidc_binding SET revision=3, revoked_at=clock_timestamp() WHERE subject='second'")
+	revoked(6)
+	if _, _, err := s.ValidateToken(ctx, a); err == nil || err.Error() != "token is revoked" {
+		t.Fatal("access did not observe revocation")
+	}
+	if _, _, err := s.RefreshToken(ctx, b); err == nil || err.Error() != "refresh token is revoked" {
+		t.Fatal("refresh did not observe revocation")
+	}
+	count(6)
+	// Expiry is driven by the database clock, without a projection write.
+	const third = "33333333-3333-4333-8333-333333333333"
+	run("INSERT INTO users (id,username,email,password_hash) VALUES ('" + third + "','third','third@example.invalid','disabled')")
+	run("INSERT INTO hb_oidc_binding VALUES ('https://id.invalid','third','" + third + "',1,clock_timestamp()+interval '2 seconds',NULL)")
+	claims["sub"] = "third"
+	user.ID = third
+	bound, err = hboidc.Resolve(ctx, pool, claims)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b, err = issue()
+	if err != nil {
+		t.Fatal("short-lived binding refused")
+	}
+	row, err := s.tokenRepo.GetTokenByValue(ctx, a)
+	if err != nil || row.IsRevoked {
+		t.Fatal("short-lived access missing")
+	}
+	run("SELECT pg_sleep(GREATEST(0,extract(epoch FROM valid_until-clock_timestamp()))) FROM hb_oidc_binding WHERE subject='third'")
+	if _, err := hboidc.Resolve(ctx, pool, claims); !errors.Is(err, hboidc.ErrUnbound) {
+		t.Fatal("expiry was not reached")
+	}
+	if current, err := s.tokenRepo.GetTokenByID(ctx, row.ID); err != nil || !current.IsRevoked {
+		t.Fatal("expired binding visible by ID")
+	}
+	if _, _, err := s.ValidateToken(ctx, a); err == nil || err.Error() != "token is revoked" {
+		t.Fatal("expired access binding")
+	}
+	if _, _, err := s.RefreshToken(ctx, b); err == nil || err.Error() != "refresh token is revoked" {
+		t.Fatal("expired refresh binding")
+	}
+	count(8)
+	revoked(6)
+	run("UPDATE hb_oidc_binding SET revision=2, valid_until=clock_timestamp()+interval '1 minute' WHERE subject='third'")
+	revoked(8)
 }
