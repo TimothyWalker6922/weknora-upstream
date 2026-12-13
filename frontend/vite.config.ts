@@ -1,6 +1,7 @@
 import { fileURLToPath, URL } from 'node:url'
 import { resolve, dirname } from 'node:path'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { execSync } from 'node:child_process'
 import { copyPdfJsWasm } from './scripts/copy-pdfjs-wasm.mjs'
 import { createRequire } from 'node:module'
@@ -95,6 +96,7 @@ export default defineConfig({
     __FRONTEND_COMMIT__: JSON.stringify(FRONTEND_COMMIT),
   },
   build: {
+    assetsInlineLimit: 0,
     modulePreload: {
       resolveDependencies(_filename, deps, { hostId }) {
         // Embed iframe bootstraps with token exchange only; defer heavy chat chunks.
@@ -139,6 +141,22 @@ export default defineConfig({
     },
   },
   plugins: [
+    {
+      name: 'offline-svg-symbols',
+      transformIndexHtml(html) {
+        // Read only the reviewed local SVG data, never execute the wrapper.
+        const raw = readFileSync(resolve(__dirname, 'public/tdesign-icons/0.4.1/fonts/index.js'))
+        if (createHash('sha256').update(raw).digest('hex') !==
+            '99a963d7a1f8bb7d8253bc77cc6fa1ab51bfd3f403029b150fdbb778f5ca22bb') {
+          throw new Error('Unreviewed local symbol source')
+        }
+        const symbols = raw.toString('utf8').match(/<symbol .*<\/symbol>/)?.[0]
+        if (!symbols) throw new Error('Missing local symbol set')
+        return html.replace('<body>', () =>
+          '<body><svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">' +
+          symbols + '</svg>')
+      },
+    },
     vue(),
     vueJsx(),
     embedHtmlDevFallback(),
