@@ -6,6 +6,7 @@
 // 对应数据出现空状态，体验跟跳到固定首页其实差不多——干脆统一跳到 KB 列表，
 // 用一次 full navigation 把所有 store / SSE / 请求都重置一遍。
 
+import { sessionMemory } from './sessionMemory'
 import { updateMyPreferences } from '@/api/auth'
 import { getApiBaseUrl } from '@/utils/api-base'
 
@@ -26,10 +27,9 @@ export function navigateAfterTenantSwitch(): void {
   window.location.href = `${getApiBaseUrl()}${tenantSwitchTargetPath(window.location.pathname)}`
 }
 
-// 切换成功后的 toast 跨 hard reload 传递：调用方在 reload 前把信息塞进
-// sessionStorage，App.vue 启动时 consume 一次再弹出。直接在 reload 前调
-// NotifyPlugin 会被刷掉，根本来不及看清。
-const PENDING_TOAST_KEY = 'weknora_pending_tenant_switch_toast'
+// A full navigation ends this login. Never carry a success assertion or
+// another member's display information into a new login.
+const PENDING_TOAST_KEY = 'switch_notice'
 
 export interface PendingTenantSwitchToast {
   name: string
@@ -41,17 +41,17 @@ export interface PendingTenantSwitchToast {
 
 export function stashTenantSwitchToast(payload: PendingTenantSwitchToast): void {
   try {
-    sessionStorage.setItem(PENDING_TOAST_KEY, JSON.stringify(payload))
+    sessionMemory.setItem(PENDING_TOAST_KEY, JSON.stringify(payload))
   } catch {
-    // sessionStorage 写失败（隐私模式等）就静默放弃，toast 是锦上添花
+    // 提示写入失败（隐私模式等）就静默放弃，toast 是锦上添花
   }
 }
 
 export function consumePendingTenantSwitchToast(): PendingTenantSwitchToast | null {
   try {
-    const raw = sessionStorage.getItem(PENDING_TOAST_KEY)
+    const raw = sessionMemory.getItem(PENDING_TOAST_KEY)
     if (!raw) return null
-    sessionStorage.removeItem(PENDING_TOAST_KEY)
+    sessionMemory.removeItem(PENDING_TOAST_KEY)
     const parsed = JSON.parse(raw)
     if (parsed && typeof parsed.name === 'string') {
       return {

@@ -1,4 +1,4 @@
-import { sessionMemory } from '../utils/sessionMemory'
+import { currentLogin, sessionMemory } from '../utils/sessionMemory'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { UserInfo, TenantInfo, KnowledgeBaseInfo } from '@/api/auth'
@@ -326,15 +326,23 @@ export const useAuthStore = defineStore('auth', () => {
   // swallowed — the badge degrades to its last-known value instead
   // of nagging the user with a toast. The caller can choose to fire
   // and forget (login flow) or await (manual refresh button).
+  const sameMember = () => {
+    const valid = currentLogin()
+    const id = user.value?.id
+    return () => valid() && !!id && id === user.value?.id
+  }
+
   const fetchPendingInvitationCount = async () => {
+    const valid = sameMember()
     // Import lazily to avoid circular module ordering between auth
     // store, axios interceptor, and i18n bootstrapping. The store is
     // imported by very early modules in main.ts; a top-level api
     // import would tighten that graph unnecessarily.
     try {
       const { getMyPendingInvitationCount } = await import('@/api/tenant/invitations')
+      if (!valid()) return
       const resp = await getMyPendingInvitationCount()
-      if (resp.success && resp.data) {
+      if (valid() && resp.success && resp.data) {
         setPendingInvitationCount(resp.data.pending_count)
       }
     } catch {
@@ -357,9 +365,11 @@ export const useAuthStore = defineStore('auth', () => {
 
   const authMeRequest = createSequencedRefresh<boolean>(async (isCurrent) => {
     try {
+      const valid = currentLogin()
       const { getCurrentUser } = await import('@/api/auth')
+      if (!valid() || !isCurrent()) return false
       const response = await getCurrentUser()
-      if (!isCurrent()) return false
+      if (!isCurrent() || !valid()) return false
       return applyAuthMeResponse(response)
     } catch {
       return false
@@ -421,15 +431,18 @@ export const useAuthStore = defineStore('auth', () => {
     token: string,
   ): Promise<{ ok: boolean; tenantId?: number; tenantName?: string }> => {
     try {
+      const valid = sameMember()
       const { acceptInvitationByToken } = await import('@/api/tenant/invitations')
+      if (!valid()) return { ok: false }
       const resp = await acceptInvitationByToken(token)
-      if (!resp.success || !resp.data?.membership) {
+      if (!valid() || !resp.success || !resp.data?.membership) {
         return { ok: false }
       }
       const tenantId = resp.data.membership.tenant_id
       const tenantName = resp.data.tenant_name
       // 刷新成员关系，并切到刚加入的空间。
-      await refreshFromAuthMe()
+      if (!await refreshFromAuthMe() || !valid() ||
+          !memberships.value.some(m => m.tenant_id === tenantId)) return { ok: false }
       setSelectedTenant(tenantId, tenantName ?? null)
       return { ok: true, tenantId, tenantName }
     } catch {

@@ -6,6 +6,7 @@ import { MessagePlugin, NotifyPlugin } from 'tdesign-vue-next'
 import ProtectedResourcePreview from '@/components/ProtectedResourcePreview.vue'
 import ManualKnowledgeEditor from '@/components/manual-knowledge-editor.vue'
 import UploadConfirmHost from '@/components/UploadConfirmHost.vue'
+import { currentLogin } from '@/utils/sessionMemory'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 import { getCurrentUser, userInfoFromApi } from '@/api/auth'
@@ -52,7 +53,9 @@ const clearOIDCCallbackState = (path = '/') => {
 }
 
 const syncOIDCUserContext = async () => {
+  const valid = currentLogin()
   const currentUserResponse = await getCurrentUser()
+  if (!valid()) throw new Error('Login changed')
   if (!currentUserResponse.success || !currentUserResponse.data?.user) {
     throw new Error(currentUserResponse.message || 'Failed to get user information')
   }
@@ -109,19 +112,6 @@ const persistOIDCLoginResponse = async (response: any) => {
   }
 
   await syncOIDCUserContext()
-
-  // OIDC 跳转前暂存的邀请 token：拿到会话后兑换并进入对应空间。
-  const pendingInviteToken = sessionStorage.getItem('weknora_pending_invite_token')
-  if (pendingInviteToken) {
-    sessionStorage.removeItem('weknora_pending_invite_token')
-    const result = await authStore.acceptInvitationByTokenAndRefresh(pendingInviteToken)
-    await nextTick()
-    if (result.ok) MessagePlugin.success(t('inviteRegister.joined'))
-    else MessagePlugin.warning(t('inviteRegister.invalidBody'))
-    // 会话已有效，无论 token 是否兑换成功都进入应用。
-    router.replace('/platform/knowledge-bases')
-    return
-  }
 
   await nextTick()
   router.replace(authStore.hasValidTenant ? '/platform/knowledge-bases' : '/onboarding/workspace')
@@ -216,7 +206,7 @@ watch(
 // 这样 toast 显示在新页面上，duration 才真正生效。
 const showPendingTenantSwitchToast = () => {
   const pending = consumePendingTenantSwitchToast()
-  if (!pending) return
+  if (!pending || !authStore.isLoggedIn) return
   const templateKey = pending.role
     ? 'tenant.switchSuccessContentWithRole'
     : 'tenant.switchSuccessContent'
