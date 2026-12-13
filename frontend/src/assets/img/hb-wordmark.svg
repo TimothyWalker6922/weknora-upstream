@@ -1,10 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 48" width="192" height="48" lang="zh-CN">
   <title>海珠智伴</title>
+  <rect width="192" height="48" rx="13" fill="white"/>
   <rect width="48" height="48" rx="13" fill="#087968"/>
   <g fill="white" transform="translate(4 4) scale(.83333)">
     <path d="M3 10Q15 10 22 17V39Q14 32 3 32Z"/>
     <path d="M26 20Q33 13 45 13V32Q34 32 26 39Z" fill="#9ceaff"/>
     <path d="M29 2Q30 9 37 10Q30 11 29 18Q28 11 21 10Q28 9 29 2Z"/>
   </g>
-  <text x="58" y="36" font-family="sans-serif" font-size="32" font-weight="700" letter-spacing="1" fill="#124b43">海珠智伴</text>
+  <text x="56" y="36" font-family="sans-serif" font-size="32" font-weight="700" letter-spacing="0" fill="#124b43">海珠智伴</text>
 </svg>
