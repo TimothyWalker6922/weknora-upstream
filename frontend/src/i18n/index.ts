@@ -35,9 +35,10 @@ const LOCALE_LOADERS: Partial<Record<SupportedMainLocale, () => Promise<LocaleMo
 }
 
 export function normalizeMainLocale(raw?: string | null): SupportedMainLocale {
-  if (workspaceOnly) return 'zh-CN'
+  // Keep the requested locale distinct from the one actually applied.
+  // Consumers compare both values before acknowledging a preference.
   const trimmed = raw?.trim() ?? ''
-  if ((SUPPORTED_MAIN_LOCALES as readonly string[]).includes(trimmed)) {
+  if ((allLocales as readonly string[]).includes(trimmed)) {
     return trimmed as SupportedMainLocale
   }
   const lower = trimmed.toLowerCase()
@@ -173,7 +174,7 @@ export async function loadLocaleMessages(rawLocale: string): Promise<SupportedMa
 }
 
 export function syncEmbedSharedLocale(rawLocale: string): SupportedMainLocale {
-  const target = normalizeMainLocale(rawLocale)
+  const target = workspaceOnly ? 'zh-CN' : normalizeMainLocale(rawLocale)
   i18n.global.locale.value = target
   void loadLocaleMessages(target).catch(() => {
     // Non-fatal on embed: seeded EMBED_MESSAGES remain available offline.
