@@ -145,12 +145,14 @@ export default defineConfig({
       name: 'offline-svg-symbols',
       transformIndexHtml(html) {
         // Read only the reviewed local SVG data, never execute the wrapper.
-        const raw = readFileSync(resolve(__dirname, 'public/tdesign-icons/0.4.1/fonts/index.js'))
+        const raw = readFileSync(resolve(__dirname, 'scripts/offline-symbols.source.js'))
         if (createHash('sha256').update(raw).digest('hex') !==
             '99a963d7a1f8bb7d8253bc77cc6fa1ab51bfd3f403029b150fdbb778f5ca22bb') {
           throw new Error('Unreviewed local symbol source')
         }
-        const symbols = raw.toString('utf8').match(/<symbol .*<\/symbol>/)?.[0]
+        const symbols = raw.toString('utf8').match(/<symbol [^>]*>.*?<\/symbol>/g)
+          ?.filter(symbol => !symbol.includes('id="t-icon-logo-tencent'))
+          .join('')
         if (!symbols) throw new Error('Missing local symbol set')
         return html.replace('<body>', () =>
           '<body><svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">' +
