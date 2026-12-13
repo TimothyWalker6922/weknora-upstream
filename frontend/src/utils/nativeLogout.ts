@@ -1,5 +1,5 @@
 import { MessagePlugin } from 'tdesign-vue-next'
-import { logout } from '@/api/auth'
+import { logout, checkNativeLogin } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
 import { currentLogin } from './sessionMemory'
 import type { Router } from 'vue-router'
@@ -17,7 +17,9 @@ export function observeNativeLogout(router: Router) {
   bus.onmessage = async ({data}) => {
     const valid = currentLogin()
     if (data !== 'recheck' || !valid()) return
-    const ok = await store.refreshFromAuthMe()
+    // A logout notification must not renew a revoked login or force a
+    // document navigation inside a rebuilt child. Recheck this login once.
+    const ok = await checkNativeLogin(store.user?.id, store.tenant?.id)
     if (!ok && valid()) {
       store.logout()
       await router.replace('/login')

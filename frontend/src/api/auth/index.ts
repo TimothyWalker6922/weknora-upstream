@@ -430,6 +430,20 @@ export async function refreshToken(refreshToken: string): Promise<{ success: boo
   }
 }
 
+// Observe only. Never invoke the general 401 refresh coordinator for this read.
+export async function checkNativeLogin(user?: string, tenant?: string | number): Promise<boolean> {
+  if (!user || !tenant) return false
+  try {
+    const result = await get<{success: boolean; data?: {user?: UserInfo; tenant?: TenantInfo}}>(
+      '/api/v1/auth/me', { _retry: true, timeout: 8000 },
+    )
+    return result.$httpStatus === 200 && result.success === true &&
+      result.data?.user?.id === user && String(result.data?.tenant?.id) === String(tenant)
+  } catch {
+    return false
+  }
+}
+
 /**
  * 用户登出
  */
