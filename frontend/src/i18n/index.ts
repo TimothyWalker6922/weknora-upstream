@@ -5,7 +5,10 @@ import { isEmbedPage } from '../utils/authRefresh.ts'
 import { pluralRules } from './pluralizationRules.ts'
 import { BUILT_IN_DEFAULT, resolveDefaultLocale } from './resolveDefaultLocale.ts'
 
-export const SUPPORTED_MAIN_LOCALES = [
+// The isolated workspace is a separate offline artifact. Its host supplies
+// the display preset, never a language pack or a user preference to persist.
+export const workspaceOnly = import.meta.env?.MODE === 'hb-workspace'
+const allLocales = [
   'zh-CN',
   'zh-TW',
   'en-US',
@@ -14,11 +17,15 @@ export const SUPPORTED_MAIN_LOCALES = [
   'ja-JP',
 ] as const
 
-export type SupportedMainLocale = (typeof SUPPORTED_MAIN_LOCALES)[number]
+export type SupportedMainLocale = (typeof allLocales)[number]
+export const SUPPORTED_MAIN_LOCALES: readonly SupportedMainLocale[] =
+  workspaceOnly ? ['zh-CN'] : allLocales
 
 type LocaleModule = { default: Record<string, unknown> }
 
-const LOCALE_LOADERS: Record<SupportedMainLocale, () => Promise<LocaleModule>> = {
+const LOCALE_LOADERS: Partial<Record<SupportedMainLocale, () => Promise<LocaleModule>>> = workspaceOnly ? {
+  'zh-CN': () => import('./locales/zh-CN.ts'),
+} : {
   'zh-CN': () => import('./locales/zh-CN.ts'),
   'zh-TW': () => import('./locales/zh-TW.ts'),
   'en-US': () => import('./locales/en-US.ts'),
@@ -28,6 +35,7 @@ const LOCALE_LOADERS: Record<SupportedMainLocale, () => Promise<LocaleModule>> =
 }
 
 export function normalizeMainLocale(raw?: string | null): SupportedMainLocale {
+  if (workspaceOnly) return 'zh-CN'
   const trimmed = raw?.trim() ?? ''
   if ((SUPPORTED_MAIN_LOCALES as readonly string[]).includes(trimmed)) {
     return trimmed as SupportedMainLocale
@@ -71,6 +79,7 @@ function writeStoredLocale(locale: string): void {
 }
 
 function resolveInitialLocale(): SupportedMainLocale {
+  if (workspaceOnly) return 'zh-CN'
   if (workspaceDisplay) return workspaceDisplay.locale
   const runtimeDefault =
     typeof window !== 'undefined' ? window.__RUNTIME_CONFIG__?.DEFAULT_LOCALE : undefined
@@ -146,7 +155,9 @@ export async function loadLocaleMessages(rawLocale: string): Promise<SupportedMa
   if (existing) {
     return existing
   }
-  const task = LOCALE_LOADERS[target]()
+  const load = LOCALE_LOADERS[target]
+  if (!load) throw new Error('Unavailable language')
+  const task = load()
     .then((mod) => {
       const embedSeed = embedSeedMessages.get(target)
       const bundle = embedSeed ? mergePlainRecords(embedSeed, mod.default) : mod.default
@@ -191,7 +202,7 @@ export function seedEmbedLocaleMessages(
 let languageSwitchSeq = 0
 
 export async function setI18nLanguage(rawLocale: string): Promise<SupportedMainLocale> {
-  if (workspaceDisplay) return initI18n()
+  if (workspaceOnly || workspaceDisplay) return initI18n()
   const seq = ++languageSwitchSeq
   const target = await loadLocaleMessages(rawLocale)
   if (seq !== languageSwitchSeq) {
@@ -231,8 +242,8 @@ watch(
 )
 
 if (typeof window !== 'undefined' && !isEmbedSurface()) {
-  void initI18n().catch((err) => {
-    console.warn('[WeKnora] Initial locale bundle failed to preload; will retry on bootstrap:', err)
+  void initI18n().catch(() => {
+    console.warn('语言包加载失败，启动时将重试。')
   })
 }
 

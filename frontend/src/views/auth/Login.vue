@@ -101,7 +101,8 @@
 
     <div class="header-links">
       <div class="language-switch">
-        <button @click="toggleLanguageMenu" class="header-link" :title="currentLangOption?.label">
+        <span v-if="workspaceOnly" lang="zh-CN" class="workspace-language">简体中文</span>
+        <button v-else @click="toggleLanguageMenu" class="header-link" :title="currentLangOption?.label">
           <span class="lang-flag-icon">{{ currentLangOption?.flag }}</span>
           <span class="link-text">{{ currentLangOption?.shortLabel }}</span>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
@@ -111,7 +112,7 @@
         </button>
 
         <!-- Language Dropdown -->
-        <div v-if="showLanguageMenu" class="language-dropdown">
+        <div v-if="!workspaceOnly && showLanguageMenu" class="language-dropdown">
           <div v-for="lang in languageOptions" :key="lang.value" @click="selectLanguage(lang.value)"
             class="language-option" :class="{ active: currentLanguage === lang.value }">
             <span class="lang-flag">{{ lang.flag }}</span>
@@ -137,7 +138,7 @@
 
         <!-- Swiper Carousel -->
         <div class="carousel-container">
-          <swiper :modules="modules" :slides-per-view="1" :loop="true" :autoplay="{
+          <swiper :modules="modules" :slides-per-view="1" :loop="true" :autoplay="workspaceOnly ? false : {
             delay: 4000,
             disableOnInteraction: false,
           }" :effect="'fade'" :fade-effect="{ crossFade: true }"
@@ -342,7 +343,7 @@ import {
   type InviteLookup,
 } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
-import { normalizeMainLocale, setI18nLanguage } from '@/i18n'
+import { normalizeMainLocale, setI18nLanguage, workspaceOnly } from '@/i18n'
 import { useI18n } from 'vue-i18n'
 import { getApiBaseUrl } from '@/utils/api-base'
 
@@ -501,8 +502,7 @@ const selectLanguage = async (lang: string) => {
     if (applied === requested) {
       MessagePlugin.success(t('language.languageSaved'))
     }
-  } catch (err) {
-    console.error('[WeKnora] Failed to switch language:', err)
+  } catch {
     MessagePlugin.error(t('common.failed'))
   }
 }
