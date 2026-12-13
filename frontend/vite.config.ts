@@ -3,6 +3,7 @@ import { resolve, dirname } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { execSync } from 'node:child_process'
+import { workspaceMessages } from './scripts/workspace-messages.mjs'
 import { copyPdfJsWasm } from './scripts/copy-pdfjs-wasm.mjs'
 import { createRequire } from 'node:module'
 import { defineConfig, type Plugin } from 'vite'
@@ -142,6 +143,16 @@ export default defineConfig({
     },
   },
   plugins: [
+    {
+      name: 'workspace-language-source',
+      apply: (_config, env) => env.command === 'build' && env.mode === 'hb-workspace',
+      enforce: 'pre',
+      load(id) {
+        if (id === resolve(__dirname, 'src/i18n/locales/zh-CN.ts')) {
+          return 'export default ' + JSON.stringify(workspaceMessages())
+        }
+      },
+    },
     {
       name: 'workspace-runtime-config',
       apply: 'build',
