@@ -24,7 +24,7 @@ import (
 )
 
 // The disposable PG17 fixture uses TestOIDCBindingPair's schema. Only the
-// native authentication routes are mounted. Non-auth APIs are not emulated.
+// selected native routes are mounted. Unavailable services remain closed.
 func TestNativeBrowserLogin(t *testing.T) {
 	if os.Getenv("HB_TEST_OIDC_PG") != "isolated" || os.Getenv("HB_TEST_IDP") != "isolated" {
 		t.Skip("isolated native browser only")
@@ -82,7 +82,15 @@ func TestNativeBrowserLogin(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.Use(middleware.ErrorHandler())
-	api := router.Group("/api/v1/auth", middleware.Auth(tenants, accounts, members, nil, cfg))
+	auth := middleware.Auth(tenants, accounts, members, nil, cfg)
+	if os.Getenv("HB_TEST_NATIVE_MIGRATIONS") != "" {
+		if !cfg.Tenant.IsRBACEnforced() {
+			t.Fatal("viewer enforcement required")
+		}
+		installWorkspaceResources(t, ctx, pool)
+		mountWorkspaceReads(router, db, cfg, accounts, tenants, auth)
+	}
+	api := router.Group("/api/v1/auth", auth)
 	api.GET("/oidc/start", h.OIDCStart)
 	api.GET("/oidc/callback", h.OIDCRedirectCallback)
 	api.POST("/oidc/finish", h.FinishOIDC)
