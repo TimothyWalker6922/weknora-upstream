@@ -8,6 +8,11 @@ const values = new Map<Field, string>()
 let generation = 0
 
 // Capture only an epoch, never keep old identity data alive in a callback.
+export function currentGuest() {
+  const captured = generation
+  return () => captured === generation && !values.has('token')
+}
+
 export function currentLogin() {
   const captured = generation
   return () => captured === generation && values.has('token')

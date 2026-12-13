@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { currentLogin, sessionMemory } from './sessionMemory.ts'
+import { currentGuest, currentLogin, sessionMemory } from './sessionMemory.ts'
 
 test('logout and replacement invalidate pending updates even on a new login with the same input', () => {
   const guest = currentLogin()
@@ -35,4 +35,17 @@ test('same-login renewal preserves current operations, logout and re-login do no
   sessionMemory.setItem('token','updated')
   assert.equal(pending(),false)
   sessionMemory.clear()
+})
+
+test('a pending authorization cannot replace a newer login or outlive a page', () => {
+  sessionMemory.clear()
+  const guest = currentGuest()
+  assert.equal(guest(), true)
+  sessionMemory.setItem('token', 'synthetic')
+  assert.equal(guest(), false)
+  sessionMemory.clear()
+  assert.equal(guest(), false)
+  const next = currentGuest()
+  sessionMemory.clear()
+  assert.equal(next(), false)
 })

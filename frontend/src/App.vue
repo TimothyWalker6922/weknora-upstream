@@ -1,12 +1,13 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { MessagePlugin, NotifyPlugin } from 'tdesign-vue-next'
 import ProtectedResourcePreview from '@/components/ProtectedResourcePreview.vue'
 import ManualKnowledgeEditor from '@/components/manual-knowledge-editor.vue'
 import UploadConfirmHost from '@/components/UploadConfirmHost.vue'
-import { currentLogin } from '@/utils/sessionMemory'
+import { getApiBaseUrl } from '@/utils/api-base'
+import { currentGuest, currentLogin } from '@/utils/sessionMemory'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
 import { getCurrentUser, userInfoFromApi } from '@/api/auth'
@@ -40,17 +41,9 @@ const tdLocaleMap: Record<string, object> = {
 
 const tdGlobalConfig = computed(() => tdLocaleMap[locale.value] || enUSConfig)
 
-const decodeOIDCResult = (encoded: string) => {
-  const normalized = encoded.replace(/-/g, '+').replace(/_/g, '/')
-  const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4)
-  const binary = window.atob(padded)
-  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0))
-  return JSON.parse(new TextDecoder().decode(bytes))
-}
-
-const clearOIDCCallbackState = (path = '/') => {
-  window.history.replaceState(window.history.state, document.title, router.resolve(path).href)
-}
+const callback = window.location.pathname === router.resolve('/login').href ? window.location.hash : ''
+const completing = ref(callback === '#oidc_pending' || callback === '#oidc_error')
+const continuation = new AbortController()
 
 const syncOIDCUserContext = async () => {
   const valid = currentLogin()
@@ -101,65 +94,39 @@ const syncOIDCUserContext = async () => {
   }
 }
 
-const persistOIDCLoginResponse = async (response: any) => {
-  if (!response.token) {
-    throw new Error(response.message || 'OIDC login failed')
-  }
-
-  authStore.setToken(response.token)
-  if (response.refresh_token) {
-    authStore.setRefreshToken(response.refresh_token)
-  }
-
-  await syncOIDCUserContext()
-
-  await nextTick()
-  router.replace(authStore.hasValidTenant ? '/platform/knowledge-bases' : '/onboarding/workspace')
-}
-
 const handleGlobalOIDCCallback = async () => {
-  const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : ''
-  if (!hash) return
-
-  const params = new URLSearchParams(hash)
-  const oidcError = params.get('oidc_error')
-  const oidcErrorDescription = params.get('oidc_error_description')
-  const oidcResult = params.get('oidc_result')
-
-  if (!oidcError && !oidcResult) return
-
-  if (oidcError) {
-    clearOIDCCallbackState('/login')
-    await router.replace('/login')
-    MessagePlugin.error(oidcErrorDescription || 'OIDC login failed')
-    return
-  }
-
+  if (!completing.value) return
+  let active = currentGuest()
   try {
-    if (!oidcResult) {
-      clearOIDCCallbackState('/login')
+    await router.replace('/login')
+    if (!active() || continuation.signal.aborted) return
+    if (callback !== '#oidc_pending') throw new Error()
+    const result = await fetch(getApiBaseUrl() + '/api/v1/auth/oidc/finish', {
+      method: 'POST', mode: 'same-origin', credentials: 'same-origin',
+      redirect: 'error', cache: 'no-store', referrerPolicy: 'origin',
+      headers: { 'X-Login-Continuation': '1' },
+      signal: AbortSignal.any([continuation.signal, AbortSignal.timeout(30000)]),
+    })
+    if (!result.ok) throw new Error()
+    const response = await result.json()
+    if (!active() || continuation.signal.aborted) return
+    if (response.success !== true || typeof response.token !== 'string' || !response.token) throw new Error()
+    authStore.setToken(response.token)
+    active = currentLogin()
+    if (response.refresh_token) authStore.setRefreshToken(response.refresh_token)
+    await syncOIDCUserContext()
+    await nextTick()
+    if (!active() || continuation.signal.aborted) return
+    await router.replace(authStore.hasValidTenant ? '/platform/knowledge-bases' : '/onboarding/workspace')
+    if (active()) notifyLoginSuccess(response, t, tm, formatRole, roleIcon)
+  } catch {
+    if (active() && !continuation.signal.aborted) {
+      authStore.logout()
       await router.replace('/login')
-      MessagePlugin.error('OIDC login failed')
-      return
+      MessagePlugin.error(t('auth.oidcLoginFailed'))
     }
-
-    const response = decodeOIDCResult(oidcResult)
-    if (response.success) {
-      clearOIDCCallbackState('/')
-      await persistOIDCLoginResponse(response)
-      notifyLoginSuccess(response, t, tm, formatRole, roleIcon)
-      return
-    }
-
-    clearOIDCCallbackState('/login')
-    await router.replace('/login')
-    MessagePlugin.error(response.message || 'OIDC login failed')
-  } catch (error: any) {
-    console.error('Global OIDC callback handling failed:', error)
-    authStore.logout()
-    clearOIDCCallbackState('/login')
-    await router.replace('/login')
-    MessagePlugin.error(error.message || 'OIDC login failed')
+  } finally {
+    completing.value = false
   }
 }
 
@@ -258,6 +225,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  continuation.abort()
   if (updateCheckTimer) {
     clearInterval(updateCheckTimer)
   }
@@ -268,7 +236,8 @@ onUnmounted(() => {
 <template>
   <t-config-provider :globalConfig="tdGlobalConfig">
     <div id="app">
-      <RouterView />
+      <div v-if="completing" role="status" aria-busy="true">{{ t('auth.loggingIn') }}</div>
+      <RouterView v-else />
       <ManualKnowledgeEditor />
       <ProtectedResourcePreview />
       <UploadConfirmHost />

@@ -18,12 +18,12 @@ func TestOIDCRedirectCallback_SubpathAndRoot(t *testing.T) {
 		{
 			name:    "root deployment",
 			baseURL: "",
-			want:    "/#oidc_error=access_denied",
+			want:    "/login#oidc_error",
 		},
 		{
 			name:    "subpath deployment",
 			baseURL: "https://example.com/weknora/",
-			want:    "https://example.com/weknora/#oidc_error=access_denied",
+			want:    "https://example.com/weknora/login#oidc_error",
 		},
 	}
 

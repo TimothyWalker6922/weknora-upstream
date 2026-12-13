@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"net/http"
@@ -30,8 +29,8 @@ var liteSetupToken string
 func SetLiteSetupToken(token string) { liteSetupToken = token }
 
 const (
-	oidcNonceCookieName   = "weknora_oidc_nonce"
-	oidcPKCECookieName    = "weknora_oidc_pkce"
+	oidcNonceCookieName   = "native_oidc_nonce"
+	oidcPKCECookieName    = "native_oidc_pkce"
 	oidcNonceCookieMaxAge = 600
 )
 
@@ -39,6 +38,7 @@ const (
 // Provides functionality for user registration, login, logout, and token management
 // through the REST API endpoints
 type AuthHandler struct {
+	pending          oidcContinuations
 	userService      interfaces.UserService
 	tenantService    interfaces.TenantService
 	configInfo       *config.Config
@@ -416,79 +416,6 @@ func (h *AuthHandler) GetOIDCConfig(c *gin.Context) {
 		Enabled:             enabled,
 		ProviderDisplayName: providerDisplayName,
 	})
-}
-
-// OIDCRedirectCallback godoc
-// @Summary      OIDC登录重定向回调
-// @Description  接收OIDC provider回调并由后端完成code交换，随后重定向回前端登录页
-// @Tags         认证
-// @Accept       json
-// @Produce      json
-// @Param        code   query string false "OIDC授权码"
-// @Param        state  query string false "OIDC状态"
-// @Param        error  query string false "OIDC错误码"
-// @Success      302
-// @Router       /auth/oidc/callback [get]
-func (h *AuthHandler) OIDCRedirectCallback(c *gin.Context) {
-	ctx := c.Request.Context()
-	frontendRedirectURI := frontendBaseURLFor(h.configInfo) + "/"
-
-	if providerError := strings.TrimSpace(c.Query("error")); providerError != "" {
-		redirectURL := frontendRedirectURI + "#oidc_error=" + urlQueryEscape(providerError)
-		if description := strings.TrimSpace(c.Query("error_description")); description != "" {
-			redirectURL += "&oidc_error_description=" + urlQueryEscape(description)
-		}
-		c.Redirect(http.StatusFound, redirectURL)
-		return
-	}
-
-	state := strings.TrimSpace(c.Query("state"))
-	decodedState, err := decodeOIDCState(state, c.Request)
-	if err != nil {
-		logger.Errorf(ctx, "Failed to decode OIDC state: %v", err)
-		c.Redirect(http.StatusFound, frontendRedirectURI+"#oidc_error="+urlQueryEscape("invalid_state"))
-		return
-	}
-	// One-time use: clear the binding cookie as soon as it is checked.
-	c.SetCookie(oidcNonceCookieName, "", -1, "/", "", false, true)
-	c.SetCookie(oidcPKCECookieName, "", -1, "/", "", false, true)
-
-	code := strings.TrimSpace(c.Query("code"))
-	if code == "" {
-		c.Redirect(http.StatusFound, frontendRedirectURI+"#oidc_error="+urlQueryEscape("missing_code"))
-		return
-	}
-
-	resp, err := h.userService.LoginWithOIDC(
-		ctx, code, strings.TrimSpace(decodedState.RedirectURI),
-		h.resolveDefaultTenantMode(ctx), decodedState.PKCEVerifier,
-	)
-	if err != nil {
-		logger.Errorf(ctx, "Failed to complete OIDC login via redirect callback: %v", err)
-		c.Redirect(http.StatusFound, frontendRedirectURI+"#oidc_error="+urlQueryEscape("login_failed")+"&oidc_error_description="+urlQueryEscape(err.Error()))
-		return
-	}
-	if !resp.Success {
-		c.Redirect(http.StatusFound, frontendRedirectURI+"#oidc_error="+urlQueryEscape("login_failed")+"&oidc_error_description="+urlQueryEscape(resp.Message))
-		return
-	}
-
-	payload, err := encodeOIDCCallbackPayload(resp)
-	if err != nil {
-		logger.Errorf(ctx, "Failed to encode OIDC callback payload: %v", err)
-		c.Redirect(http.StatusFound, frontendRedirectURI+"#oidc_error="+urlQueryEscape("payload_encode_failed"))
-		return
-	}
-
-	c.Redirect(http.StatusFound, frontendRedirectURI+"#oidc_result="+urlQueryEscape(payload))
-}
-
-func encodeOIDCCallbackPayload(resp *types.OIDCCallbackResponse) (string, error) {
-	payload, err := json.Marshal(dto.NewAuthOIDCCallbackResponse(resp))
-	if err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(payload), nil
 }
 
 type oidcStatePayload struct {
