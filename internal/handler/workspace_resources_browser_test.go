@@ -53,6 +53,7 @@ func installWorkspaceResources(t *testing.T, ctx context.Context, pool *sql.DB) 
 		}
 		run(strings.ReplaceAll(prefix+body+"\n);", "uuid_generate_v4()", "gen_random_uuid()"))
 	}
+	run(read("000046_org_owner_tenant_id"))
 	for _, pair := range [][2]string{{"000001_agent", "is_temporary"}, {"000001_agent", "type"}, {"000043_tenant_rbac", "creator_id"}} {
 		prefix := "ALTER TABLE knowledge_bases ADD COLUMN IF NOT EXISTS " + pair[1] + " "
 		_, body, ok := strings.Cut(read(pair[0]), prefix)
