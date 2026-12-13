@@ -96,6 +96,8 @@ export default defineConfig({
     __FRONTEND_COMMIT__: JSON.stringify(FRONTEND_COMMIT),
   },
   build: {
+    // Build the workspace SPA only. The external widget has its own host and entry.
+    copyPublicDir: false,
     assetsInlineLimit: 0,
     modulePreload: {
       resolveDependencies(_filename, deps, { hostId }) {
@@ -122,7 +124,6 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
-        embed: resolve(__dirname, 'embed.html'),
       },
       output: {
         manualChunks(id) {
@@ -141,6 +142,14 @@ export default defineConfig({
     },
   },
   plugins: [
+    {
+      name: 'workspace-runtime-config',
+      apply: 'build',
+      buildStart() {
+        this.emitFile({type: 'asset', fileName: 'config.js',
+          source: readFileSync(resolve(__dirname, 'public/config.js'))})
+      },
+    },
     {
       name: 'offline-svg-symbols',
       transformIndexHtml(html) {
