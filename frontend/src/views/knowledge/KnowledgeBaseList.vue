@@ -9,9 +9,9 @@
               {{ $t('knowledgeBase.title') }}
             </h2>
             <div class="header-actions" :class="{ 'header-actions-lite': authStore.isLiteMode }" style="--wails-draggable: no-drag">
-              <ResourceListToolbar v-if="authStore.isLiteMode" hide-scopes v-model="spaceSelection" v-model:query="keyword" />
+              <ResourceListToolbar v-if="!listFailed && authStore.isLiteMode" hide-scopes v-model="spaceSelection" v-model:query="keyword" />
               <ResourceSortControl v-model="selectedResourceSort" />
-              <t-tooltip v-if="authStore.hasRole('contributor')" :content="$t('knowledgeList.create')" placement="bottom">
+              <t-tooltip v-if="!listFailed && !modelsFailed && authStore.hasRole('contributor')" :content="$t('knowledgeList.create')" placement="bottom">
                  <t-button variant="text" theme="default" size="small" class="header-action-btn"
                    data-guide="kb-list-create" style="--wails-draggable: no-drag" @click="handleCreateKnowledgeBase">
                    <template #icon><t-icon name="folder-add" size="16px" /></template>
@@ -23,10 +23,19 @@
           <p class="header-subtitle" style="--wails-draggable: drag">{{ $t('knowledgeList.subtitle') }}</p>
         </div>
       </div>
-      <ResourceListToolbar v-if="!authStore.isLiteMode" v-model="spaceSelection" v-model:query="keyword" :count-all="allKnowledgeBases"
+      <div v-if="listFailed" class="kb-read-error" role="alert">
+        <t-icon name="error-circle" size="24px" />
+        <p>{{ $t('workspace.listFailed') }}</p>
+        <t-button theme="primary" variant="outline" :loading="loading" @click="retryResources">{{ $t('workspace.retry') }}</t-button>
+      </div>
+      <div v-else-if="modelsFailed" role="status">
+        {{ $t('workspace.modelFailed') }}
+        <t-button theme="primary" variant="text" @click="refreshModels(true)">{{ $t('workspace.retry') }}</t-button>
+      </div>
+      <ResourceListToolbar v-if="!listFailed && !authStore.isLiteMode" v-model="spaceSelection" v-model:query="keyword" :count-all="allKnowledgeBases"
       :count-mine="kbs.length" :count-by-org="effectiveSharedCountByOrg" :count-favorites="kbFavoritesCount"
       :count-recents="kbRecentsCount" />
-      <div class="kb-list-main">
+      <div v-if="!listFailed" class="kb-list-main">
         <EmptyState v-if="keyword.trim() && !(loading || spaceKbsLoading) && visibleResultCount === 0" icon="search"
           :title="$t('common.noResult')">
           <t-button variant="outline" @click="keyword = ''">{{ $t('common.clear') }}</t-button>
@@ -752,7 +761,7 @@ const router = useRouter()
 const route = useRoute()
 const uiStore = useUIStore()
 const authStore = useAuthStore()
-const { loaded: modelsReadyLoaded, isReadyForDocumentKb } = useTenantModelReadiness()
+const { loaded: modelsReadyLoaded, failed: modelsFailed, refresh: refreshModels, isReadyForDocumentKb } = useTenantModelReadiness()
 const orgStore = useOrganizationStore()
 const chatResources = useChatResourcesStore()
 const { t } = useI18n()
@@ -1137,21 +1146,40 @@ const applyKbListData = (data: any[]) => {
   }))
 }
 
-const fetchList = (force = false) => {
+const listFailed = ref(false)
+let listRequest = 0
+onUnmounted(() => { listRequest++ })
+
+const fetchList = async (force = false) => {
+  const request = ++listRequest
   loading.value = true
-  // The creator filter only applies to the caller's own tenant KBs (the
-  // first call). Shared KBs are inherently "not mine" so we don't filter
-  // them server-side; the segmented control is also hidden whenever the
-  // user is browsing the shared / per-space scopes.
-  return Promise.all([
-    chatResources.fetchKnowledgeBasesForList({ creator: creatorFilter.value }, force).then(applyKbListData),
-    orgStore.fetchSharedKnowledgeBases({ force }),
-    orgStore.fetchOrganizations({ force }),
-  ]).finally(() => { loading.value = false }).then(() => {
-    // 各空间知识库数量已由 GET /organizations 的 resource_counts 带回，存于 orgStore.resourceCounts
-    const counts = orgStore.resourceCounts?.knowledge_bases?.by_organization
-    if (counts) spaceCountByOrg.value = { ...counts }
-  })
+  try {
+    const [data] = await Promise.all([
+      chatResources.fetchKnowledgeBasesForList({ creator: creatorFilter.value }, force),
+      orgStore.fetchSharedKnowledgeBases({ force }),
+      orgStore.fetchOrganizations({ force }),
+    ])
+    if (request !== listRequest) return false
+    applyKbListData(data)
+    spaceCountByOrg.value = { ...orgStore.resourceCounts?.knowledge_bases?.by_organization }
+    listFailed.value = false
+    return true
+  } catch {
+    if (request === listRequest) {
+      kbs.value = []
+      spaceCountByOrg.value = {}
+      listFailed.value = true
+    }
+    return false
+  } finally {
+    if (request === listRequest) loading.value = false
+  }
+}
+
+const retryResources = () => {
+  if (loading.value) return
+  if (modelsFailed.value) void refreshModels(true)
+  void fetchList(true)
 }
 
 // 选中空间时请求该空间内全部知识库（含我共享的）
@@ -1201,7 +1229,8 @@ useAssistantDataChange((changes) => {
 onUnmounted(() => clearTimeout(settleTimer))
 
 onMounted(() => {
-  fetchList().then(() => {
+  fetchList().then(ok => {
+    if (!ok) return
     // 检查路由参数中是否有需要高亮的知识库ID
     const highlightKbId = route.query.highlightKbId as string
     if (highlightKbId) {
@@ -1528,7 +1557,8 @@ const handleKBEditorSuccess = (kbId: string) => {
   const shouldOpenDetailForUploadGuide = !isContextualGuideDone('kbDetail')
   // 列表页编辑同样要让单 KB 详情缓存失效，否则侧栏 / 详情页 60s 内仍显示旧信息
   chatResources.invalidateKnowledgeBaseDetail(kbId)
-  fetchList(true).then(() => {
+  fetchList(true).then(ok => {
+    if (!ok) return
     if (shouldOpenDetailForUploadGuide && kbId && !uiStore.showKBEditorModal) {
       goDetail(kbId)
     }
@@ -1624,6 +1654,17 @@ watch(keyword, () => { collapsedKbSections.value = new Set() })
 
 }
 
+.kb-read-error {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  margin: 32px 20px;
+  padding: 40px 20px;
+  border: 1px solid var(--td-component-stroke);
+  border-radius: var(--td-radius-large);
+  background: var(--td-bg-color-container);
+  color: var(--td-text-color-secondary);
+}
 .kb-list-main { .resource-list-main(); }
 
 .kb-list-main-loading {

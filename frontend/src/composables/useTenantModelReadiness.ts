@@ -12,16 +12,22 @@ export function useTenantModelReadiness() {
   const chatResources = useChatResourcesStore()
   const loaded = ref(false)
   const loading = ref(false)
+  const failed = ref(false)
 
   const readiness = computed(() => evaluateTenantModelReadiness(chatResources.allModels))
 
   const refresh = async (force = false) => {
+    if (loading.value) return
     loading.value = true
+    loaded.value = false
+    failed.value = false
     try {
       await chatResources.ensureModels(force)
+      loaded.value = true
+    } catch {
+      failed.value = true
     } finally {
       loading.value = false
-      loaded.value = true
     }
   }
 
@@ -39,6 +45,7 @@ export function useTenantModelReadiness() {
     readiness,
     loaded,
     loading,
+    failed,
     refresh,
     isReadyForDocumentKb,
     isReadyForAgent,
