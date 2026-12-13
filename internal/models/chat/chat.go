@@ -8,6 +8,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"github.com/Tencent/WeKnora/internal/models/admission"
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/models/api"
@@ -119,6 +120,12 @@ func ConfigFromModel(m *types.Model, appID, appSecret string) *ChatConfig {
 
 // NewChat 创建聊天实例
 func NewChat(config *ChatConfig, ollamaService *ollama.OllamaService) (Chat, error) {
+	if admission.Managed {
+		if config == nil {
+			return nil, admission.Denied
+		}
+		return managed{admission.Model{ID: config.ModelID, Name: config.ModelName}}, nil
+	}
 	var c Chat
 	var err error
 	switch strings.ToLower(string(config.Source)) {
@@ -168,6 +175,12 @@ func EffectiveThinkingControl(config *ChatConfig) string {
 
 // NewRemoteChat builds the protocol client for a remote model.
 func NewRemoteChat(config *ChatConfig) (Chat, error) {
+	if admission.Managed {
+		if config == nil {
+			return nil, admission.Denied
+		}
+		return managed{admission.Model{ID: config.ModelID, Name: config.ModelName}}, nil
+	}
 	resolved, err := Resolve(config)
 	if err != nil {
 		return nil, err

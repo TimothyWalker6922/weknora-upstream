@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Tencent/WeKnora/internal/models/admission"
 	"sync"
 	"time"
 
@@ -231,6 +232,7 @@ func (s *AutomationService) runOnce(ctx context.Context, run *types.AutomationRu
 		}
 		return failed(err.Error())
 	}
+	ctx = admission.WithRun(ctx, run.ID)
 	agentConfig, err := s.runnableAssistant(ctx)
 	if err != nil {
 		return runOutcome{status: types.AutomationRunFailed, reason: err.Error(), pause: err.Error()}

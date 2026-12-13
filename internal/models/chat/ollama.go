@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Tencent/WeKnora/internal/models/admission"
 	"io"
 	"strconv"
 	"strings"
@@ -26,6 +27,9 @@ type OllamaChat struct {
 
 // NewOllamaChat 创建 Ollama 聊天实例
 func NewOllamaChat(config *ChatConfig, ollamaService *ollama.OllamaService) (*OllamaChat, error) {
+	if admission.Managed {
+		return nil, admission.Denied
+	}
 	return &OllamaChat{
 		modelName:     config.ModelName,
 		modelID:       config.ModelID,

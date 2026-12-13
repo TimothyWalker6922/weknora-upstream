@@ -2,6 +2,7 @@ package asr
 
 import (
 	"context"
+	"github.com/Tencent/WeKnora/internal/models/admission"
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/types"
@@ -88,6 +89,12 @@ func ConfigFromModel(m *types.Model) *Config {
 
 // NewASR creates an ASR instance based on the provided configuration.
 func NewASR(config *Config) (ASR, error) {
+	if admission.Managed {
+		if config == nil {
+			return nil, admission.Denied
+		}
+		return managed{admission.Model{ID: config.ModelID, Name: config.ModelName}}, nil
+	}
 	a, err := newASR(config)
 	return wrapASRLangfuse(a, err)
 }

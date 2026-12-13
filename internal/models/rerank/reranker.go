@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/Tencent/WeKnora/internal/models/admission"
 	"time"
 
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -150,6 +151,12 @@ func ConfigFromModel(m *types.Model, appID, appSecret string) *RerankerConfig {
 
 // NewReranker creates a reranker based on the configuration
 func NewReranker(config *RerankerConfig) (Reranker, error) {
+	if admission.Managed {
+		if config == nil {
+			return nil, admission.Denied
+		}
+		return managed{admission.Model{ID: config.ModelID, Name: config.ModelName}}, nil
+	}
 	r, err := newReranker(config)
 	if err != nil {
 		return r, err

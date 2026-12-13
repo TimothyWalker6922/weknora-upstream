@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Tencent/WeKnora/internal/models/admission"
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -115,6 +116,12 @@ func stringMapToAnyMap(in map[string]string) map[string]any {
 
 // NewVLM creates a VLM instance based on the provided configuration.
 func NewVLM(config *Config, ollamaService *ollama.OllamaService) (VLM, error) {
+	if admission.Managed {
+		if config == nil {
+			return nil, admission.Denied
+		}
+		return managed{admission.Model{ID: config.ModelID, Name: config.ModelName}}, nil
+	}
 	v, err := newVLM(config, ollamaService)
 	if err != nil {
 		return v, err
@@ -148,6 +155,9 @@ func newVLM(config *Config, ollamaService *ollama.OllamaService) (VLM, error) {
 
 // NewVLMFromLegacyConfig creates a VLM from a legacy VLMConfig (inline BaseURL/APIKey/ModelName).
 func NewVLMFromLegacyConfig(vlmCfg types.VLMConfig, ollamaService *ollama.OllamaService) (VLM, error) {
+	if admission.Managed {
+		return nil, admission.Denied
+	}
 	if !vlmCfg.IsEnabled() {
 		return nil, fmt.Errorf("VLM config is not enabled")
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/Tencent/WeKnora/internal/models/admission"
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/logger"
@@ -142,6 +143,12 @@ func ConfigFromModel(m *types.Model, appID, appSecret string) Config {
 
 // NewEmbedder creates an embedder based on the configuration
 func NewEmbedder(config Config, pooler EmbedderPooler, ollamaService *ollama.OllamaService) (Embedder, error) {
+	if admission.Managed {
+		if config.Dimensions != 2560 {
+			return nil, admission.Denied
+		}
+		return managed{admission.Model{ID: config.ModelID, Name: config.ModelName}}, nil
+	}
 	e, err := newEmbedder(config, pooler, ollamaService)
 	if err != nil {
 		return e, err
