@@ -432,10 +432,8 @@ export async function refreshToken(refreshToken: string): Promise<{ success: boo
  */
 export async function logout(): Promise<{ success: boolean; message?: string }> {
   try {
-    await post('/api/v1/auth/logout', {})
-    return {
-      success: true
-    }
+    const result = await post<{success:boolean}>('/api/v1/auth/logout', {}, { _retry: true, timeout: 10000 })
+    return { success: result?.$httpStatus === 200 && result.success === true }
   } catch (error: any) {
     return {
       success: false,

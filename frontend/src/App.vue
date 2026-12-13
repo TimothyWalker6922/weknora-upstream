@@ -7,6 +7,7 @@ import ProtectedResourcePreview from '@/components/ProtectedResourcePreview.vue'
 import ManualKnowledgeEditor from '@/components/manual-knowledge-editor.vue'
 import UploadConfirmHost from '@/components/UploadConfirmHost.vue'
 import { getApiBaseUrl } from '@/utils/api-base'
+import { observeNativeLogout } from '@/utils/nativeLogout'
 import { currentGuest, currentLogin } from '@/utils/sessionMemory'
 import { useAuthStore } from '@/stores/auth'
 import { useSettingsStore } from '@/stores/settings'
@@ -197,7 +198,9 @@ const showPendingTenantSwitchToast = () => {
   })
 }
 
+let closeObserver: (() => void) | undefined
 onMounted(() => {
+  closeObserver = observeNativeLogout(router)
   handleGlobalOIDCCallback()
   showPendingTenantSwitchToast()
 
@@ -225,6 +228,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  closeObserver?.()
   continuation.abort()
   if (updateCheckTimer) {
     clearInterval(updateCheckTimer)

@@ -81,12 +81,14 @@ func TestNativeBrowserLogin(t *testing.T) {
 	h := handler.NewAuthHandler(cfg, accounts, tenants, nil, nil)
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
+	router.Use(middleware.ErrorHandler())
 	api := router.Group("/api/v1/auth", middleware.Auth(tenants, accounts, members, nil, cfg))
 	api.GET("/oidc/start", h.OIDCStart)
 	api.GET("/oidc/callback", h.OIDCRedirectCallback)
 	api.POST("/oidc/finish", h.FinishOIDC)
 	api.GET("/me", h.GetCurrentUser)
 	api.POST("/logout", h.Logout)
+	api.POST("/refresh", h.RefreshToken)
 	dist := os.Getenv("HB_TEST_DIST")
 	router.Static("/assets", filepath.Join(dist, "assets"))
 	router.StaticFile("/config.js", filepath.Join(dist, "config.js"))
@@ -109,7 +111,7 @@ func TestNativeBrowserLogin(t *testing.T) {
 		case <-time.After(100 * time.Millisecond):
 			if _, err := os.Stat(filepath.Join(dir, "native-done")); err == nil {
 				var passed bool
-				if err := pool.QueryRowContext(ctx, "SELECT count(*)=2 AND bool_and(is_revoked) FROM auth_tokens WHERE user_id=$1", uid).Scan(&passed); err != nil || !passed {
+				if err := pool.QueryRowContext(ctx, "SELECT count(*)=4 AND bool_and(is_revoked) FROM auth_tokens WHERE user_id=$1", uid).Scan(&passed); err != nil || !passed {
 					t.Fatal("native logout incomplete")
 				}
 				return

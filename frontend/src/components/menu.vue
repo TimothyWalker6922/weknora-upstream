@@ -271,7 +271,7 @@ import {
     findSessionBucketKey,
     shouldShowSessionSourceFilter,
 } from './sessionSidebarSourceFilter';
-import { logout as logoutApi } from '@/api/auth';
+import { leaveNative } from '@/utils/nativeLogout';
 import { useMenuStore } from '@/stores/menu';
 import { useSettingsStore } from '@/stores/settings';
 import { useSessionActivityStore } from '@/stores/sessionActivity';
@@ -1230,17 +1230,7 @@ const gotopage = async (path: string) => {
     pathPrefix.value = path;
     // 处理退出登录
     if (path === 'logout') {
-        try {
-            // 调用后端API注销
-            await logoutApi();
-        } catch (error) {
-            // 即使API调用失败，也继续执行本地清理
-            console.error('注销API调用失败:', error);
-        }
-        // 清理所有状态和本地存储
-        authStore.logout();
-        MessagePlugin.success(t('menu.logoutSuccess'));
-        router.push('/login');
+        await leaveNative(router, t('menu.logoutSuccess'), t('error.auth.logoutFailed'));
         return;
     } else {
         if (path === 'creatChat') {
