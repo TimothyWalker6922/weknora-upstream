@@ -1,3 +1,4 @@
+import { sessionMemory } from '../utils/sessionMemory'
 import { ref } from 'vue'
 import { fetchEventSource } from '@microsoft/fetch-event-source'
 import {
@@ -84,8 +85,8 @@ export function useConfigSkillInstallProgress(options?: {
     const isCurrent = () => abortByKey.get(key) === controller
     const stopCurrent = () => { if (isCurrent()) stop(key) }
 
-    const token = localStorage.getItem('weknora_token')
-    const tenantId = localStorage.getItem('weknora_selected_tenant_id')
+    const token = sessionMemory.getItem('token')
+    const tenantId = sessionMemory.getItem('selected_tenant_id')
     const url = `${getApiBaseUrl()}${configSkillInstallEventsUrl(configId, skillId)}`
 
     void fetchEventSource(url, {

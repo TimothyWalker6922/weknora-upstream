@@ -1,3 +1,4 @@
+import { sessionMemory } from './utils/sessionMemory'
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import App from "./App.vue";
@@ -32,23 +33,28 @@ async function bootstrap() {
 
   // 全局错误处理：捕获未处理的组件错误，防止白屏
   app.config.errorHandler = (err, instance, info) => {
-    console.error("[WeKnora] Unhandled Vue error:", err, "\nComponent:", instance, "\nInfo:", info);
+    console.error("[工作台] Unhandled Vue error:", err, "\nComponent:", instance, "\nInfo:", info);
   };
 
   app.use(TDesign);
   const pinia = createPinia();
   app.use(pinia);
+  // A page restored by the browser must not resume an old authorization.
+  window.addEventListener('pagehide', () => useAuthStore(pinia).logout());
+  window.addEventListener('pageshow', event => {
+    if (event.persisted) window.location.reload();
+  });
 
   try {
     await initI18n();
   } catch (err) {
-    console.error("[WeKnora] Failed to load initial locale bundle:", err);
+    console.error("[工作台] Failed to load initial locale bundle:", err);
   }
 
   // Capabilities (can_create_tenant, auto_accept_invitation) are not cached
   // in localStorage — reconcile once before first paint when a session exists.
   const authStore = useAuthStore();
-  if (localStorage.getItem("weknora_token")) {
+  if (sessionMemory.getItem("token")) {
     try {
       await authStore.refreshFromAuthMe();
     } catch {

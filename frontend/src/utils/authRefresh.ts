@@ -1,3 +1,4 @@
+import { sessionMemory } from './sessionMemory'
 /**
  * Shared access-token refresh used by both axios and the chat SSE client.
  *
@@ -9,15 +10,16 @@
 import { getApiBaseUrl } from './api-base'
 
 const AUTH_STORAGE_KEYS = [
-  'weknora_token',
-  'weknora_refresh_token',
-  'weknora_user',
-  'weknora_tenant',
-  'weknora_knowledge_bases',
-  'weknora_current_kb',
-  'weknora_selected_tenant_id',
-  'weknora_selected_tenant_name',
-  'weknora_memberships',
+  'token',
+  'refresh_token',
+  'user',
+  'tenant',
+  'knowledge_bases',
+  'current_kb',
+  'selected_tenant_id',
+  'selected_tenant_name',
+  'memberships',
+  'lite_mode',
 ] as const
 
 type AuthSession = {
@@ -52,9 +54,9 @@ function assertCurrentSession(session: AuthSession) {
   if (activeRefresh?.session !== session || session.generation !== sessionGeneration) {
     throw new AuthSessionChangedError()
   }
-  // Storage may have changed in another tab, without running our logout hook.
-  if (localStorage.getItem('weknora_refresh_token') !== session.refreshToken
-    || localStorage.getItem('weknora_token') !== session.accessToken) {
+  // The current login may have changed while a refresh was pending.
+  if (sessionMemory.getItem('refresh_token') !== session.refreshToken
+    || sessionMemory.getItem('token') !== session.accessToken) {
     throw new AuthSessionChangedError()
   }
 }
@@ -108,7 +110,7 @@ export function clearAuthStorage() {
   invalidateAuthRefresh()
   for (const key of AUTH_STORAGE_KEYS) {
     try {
-      localStorage.removeItem(key)
+      sessionMemory.removeItem(key)
     } catch {
       // Storage may be unavailable. Still attempt the remaining keys and
       // allow callers to reject waiting requests and redirect to login.
@@ -142,8 +144,8 @@ export async function refreshAccessTokenShared(
   try {
     session = {
       generation: sessionGeneration,
-      accessToken: localStorage.getItem('weknora_token'),
-      refreshToken: localStorage.getItem('weknora_refresh_token'),
+      accessToken: sessionMemory.getItem('token'),
+      refreshToken: sessionMemory.getItem('refresh_token'),
     }
   } catch (error) {
     forceReloginRedirect()
@@ -169,8 +171,8 @@ export async function refreshAccessTokenShared(
 
       const { token, refreshToken: newRefreshToken } = response.data
       committing = true
-      localStorage.setItem('weknora_token', token)
-      if (newRefreshToken) localStorage.setItem('weknora_refresh_token', newRefreshToken)
+      sessionMemory.setItem('token', token)
+      if (newRefreshToken) sessionMemory.setItem('refresh_token', newRefreshToken)
       return token
     } catch (error) {
       if (error instanceof AuthSessionChangedError) throw error

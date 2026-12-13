@@ -11,7 +11,7 @@ let transport: { requests: Array<{ url: string; options: { body: string } }> }
 const originalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 before(async () => {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
-    getItem: (key: string) => key === 'weknora_token' ? 'test-token' : null,
+    getItem: () => { throw new Error('persistent storage accessed') },
   } })
   const mocks: Record<string, string> = {
     '@microsoft/fetch-event-source': `export const requests = []; export async function fetchEventSource(url, options) { requests.push({url, options}); }`,
@@ -31,6 +31,8 @@ before(async () => {
     ] },
     server: { middlewareMode: true, hmr: false }, appType: 'custom',
   })
+  const { sessionMemory } = await server.ssrLoadModule('/src/utils/sessionMemory.ts')
+  sessionMemory.setItem('token', 'test-token')
   ;({ useStream } = await server.ssrLoadModule('/src/api/chat/streame.ts'))
   transport = await server.ssrLoadModule('\0mock:@microsoft/fetch-event-source') as typeof transport
 })

@@ -1,3 +1,4 @@
+import { sessionMemory } from '../utils/sessionMemory'
 /**
  * Shared localStorage utilities for per-user UI preferences (theme, fonts).
  *
@@ -24,7 +25,7 @@ const PREFERENCE_SUFFIXES = [
 
 export function readUserId(): string {
   try {
-    const raw = localStorage.getItem('weknora_user')
+    const raw = sessionMemory.getItem('user')
     if (!raw) return 'anon'
     const parsed = JSON.parse(raw)
     return parsed?.id ? String(parsed.id) : 'anon'

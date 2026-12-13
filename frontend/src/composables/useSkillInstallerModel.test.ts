@@ -46,7 +46,10 @@ function fixture(options: {
   if (options.userId) store.set('weknora_user', JSON.stringify({ id: options.userId }))
   const exports: { useSkillInstallerModel?: typeof useSkillInstallerModel } = {}
   const preferenceExports: Record<string, unknown> = {}
-  runInNewContext(preferenceStorageCompiled, { exports: preferenceExports, localStorage, require: () => { throw new Error('preferenceStorage must stay dependency-free') } })
+  runInNewContext(preferenceStorageCompiled, { exports: preferenceExports, localStorage, require: (name: string) => {
+    assert.equal(name, '../utils/sessionMemory')
+    return { sessionMemory: { getItem: (key: string) => key === 'user' ? store.get('weknora_user') : null } }
+  } })
   runInNewContext(compiled, {
     exports,
     localStorage,
