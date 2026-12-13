@@ -6,13 +6,13 @@ import vue from '@vitejs/plugin-vue'
 import { createSSRApp, h, type Component } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { createI18n } from 'vue-i18n'
+import { publicToolLabels, workspaceMessages } from '../../../../scripts/workspace-messages.mjs'
 import en from '../../../i18n/locales/en-US'
-import zh from '../../../i18n/locales/zh-CN'
 
 const REAL_COMPONENTS = [
   'ToolResultRenderer.vue',
   'OperationsResult.vue',
-  'WeKnoraDocResult.vue',
+  'ProductDocResult.vue',
   'CatalogValue.vue',
   'DocMarkdown.vue',
 ]
@@ -42,7 +42,7 @@ after(async () => { await server?.close() })
 
 async function render(props: Record<string, unknown>, locale = 'en-US') {
   const app = createSSRApp({ render: () => h(Renderer, props) })
-  app.use(createI18n({ legacy: false, locale, messages: { 'en-US': en, 'zh-CN': zh } }))
+  app.use(createI18n({ legacy: false, locale, messages: { 'en-US': publicToolLabels(structuredClone(en)), 'zh-CN': workspaceMessages() } }))
   app.component('t-icon', { render: () => h('span') })
   return renderToString(app)
 }
@@ -110,7 +110,7 @@ test('operation results show localized names and retain IDs as tooltips', async 
 
 test('product docs render pages, sections, and markdown instead of raw JSON', async () => {
   const search = await render({
-    displayType: 'search_weknora_docs',
+    displayType: 'search_product_docs',
     success: true,
     output: JSON.stringify({
       results: [{
@@ -125,7 +125,7 @@ test('product docs render pages, sections, and markdown instead of raw JSON', as
   assert.doesNotMatch(search, /javascript:|fallback-output|<script>/)
 
   const read = await render({
-    displayType: 'read_weknora_doc',
+    displayType: 'read_product_doc',
     success: true,
     output: JSON.stringify({
       title: 'Wiki',

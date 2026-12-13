@@ -102,9 +102,9 @@
       :output="output" :data="toolData" :success="success"
     />
 
-    <WeKnoraDocResult
-      v-else-if="displayType === 'search_weknora_docs' || displayType === 'read_weknora_doc'"
-      :mode="displayType === 'read_weknora_doc' ? 'read' : 'search'"
+    <ProductDocResult
+      v-else-if="displayType === 'search_product_docs' || displayType === 'read_product_doc'"
+      :mode="displayType === 'read_product_doc' ? 'read' : 'search'"
       :output="output" :data="toolData" :success="success"
     />
 
@@ -175,7 +175,7 @@ import ReadSkillResult from './tool-results/ReadSkillResult.vue';
 import McpToolResult from './tool-results/McpToolResult.vue';
 import ImageViewResult from './tool-results/ImageViewResult.vue';
 import OperationsResult from './tool-results/OperationsResult.vue';
-import WeKnoraDocResult from './tool-results/WeKnoraDocResult.vue';
+import ProductDocResult from './tool-results/ProductDocResult.vue';
 
 interface Props {
   success?: boolean;

@@ -3,8 +3,8 @@ import type { ComposerTranslation } from 'vue-i18n'
 export type CatalogDisplayType =
   | 'find_operations'
   | 'run_operation'
-  | 'search_weknora_docs'
-  | 'read_weknora_doc'
+  | 'search_product_docs'
+  | 'read_product_doc'
 
 const PAYLOAD_KEYS = [
   'operations', 'unavailable',
@@ -115,7 +115,7 @@ function numberOrNull(value: unknown): number | null {
 
 export function getCatalogToolDisplayType(toolName?: string): CatalogDisplayType | undefined {
   if (toolName === 'find_operations' || toolName === 'run_operation' ||
-    toolName === 'search_weknora_docs' || toolName === 'read_weknora_doc') {
+    toolName === 'search_product_docs' || toolName === 'read_product_doc') {
     return toolName
   }
   return undefined
@@ -268,6 +268,8 @@ export function docReadView(data: Record<string, unknown>): DocReadView {
 }
 
 export function safeDocUrl(value: string): string {
+  // The offline workspace displays the original text without external navigation.
+  if (import.meta.env?.MODE === 'hb-workspace') return ''
   const raw = value.trim()
   if (!/^https?:\/\//i.test(raw)) return ''
   try {
@@ -300,12 +302,12 @@ export function getCatalogToolTitle(t: ComposerTranslation, event: ToolEventLike
     const base = t('agentStream.tools.runOperation')
     const operation = stringField(args, 'operation') || stringField(data, 'operation')
     title = operation ? `${base}：${getOperationLabel(t, operation)}` : base
-  } else if (type === 'search_weknora_docs') {
-    const base = t('agentStream.tools.searchWeKnoraDocs')
+  } else if (type === 'search_product_docs') {
+    const base = t('agentStream.tools.searchProductDocs')
     const detail = stringField(args, 'query') || stringField(args, 'category')
     title = detail ? `${base}：「${detail}」` : base
   } else {
-    const base = t('agentStream.tools.readWeKnoraDoc')
+    const base = t('agentStream.tools.readProductDoc')
     const detail = stringField(data, 'section') || stringField(data, 'title') || stringField(args, 'path')
     title = detail ? `${base}：「${detail}」` : base
   }

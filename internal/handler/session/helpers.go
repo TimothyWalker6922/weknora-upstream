@@ -9,6 +9,7 @@ import (
 
 	"github.com/Tencent/WeKnora/internal/event"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/handler/workspacedto"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/gin-gonic/gin"
@@ -197,6 +198,8 @@ func buildStreamResponse(evt interfaces.StreamEvent, requestID string) *types.St
 		Data:         evt.Data,
 		Usage:        evt.Usage,
 	}
+
+	workspacedto.Stream(response)
 
 	// Extract session_id and assistant_message_id for agent_query events
 	if evt.Type == types.ResponseTypeAgentQuery {

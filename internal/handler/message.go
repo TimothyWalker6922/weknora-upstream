@@ -15,6 +15,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/storageurl"
+	"github.com/Tencent/WeKnora/internal/handler/workspacedto"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
@@ -239,7 +240,7 @@ func (h *MessageHandler) LoadMessages(c *gin.Context) {
 		h.attachPendingPrompts(ctx, sessionID, messages)
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
-			"data":    rewriter.RewriteMessagesResponse(ctx, messages),
+			"data":    workspacedto.Messages(rewriter.RewriteMessagesResponse(ctx, messages)),
 		})
 		return
 	}
@@ -280,7 +281,7 @@ func (h *MessageHandler) LoadMessages(c *gin.Context) {
 	h.attachPendingPrompts(ctx, sessionID, messages)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    rewriter.RewriteMessagesResponse(ctx, messages),
+		"data":    workspacedto.Messages(rewriter.RewriteMessagesResponse(ctx, messages)),
 	})
 }
 

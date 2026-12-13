@@ -12,6 +12,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/infrastructure/docparser"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/handler/workspacedto"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
@@ -295,7 +296,7 @@ func (h *Handler) GetSession(c *gin.Context) {
 	logger.Infof(ctx, "Session retrieved successfully, ID: %s", id)
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    session,
+		"data":    workspacedto.Session(session),
 	})
 }
 
@@ -337,11 +338,16 @@ func (h *Handler) GetSessionsByTenant(c *gin.Context) {
 	// Response items always include pin state and (when available) IM origin
 	// fields so the frontend can render pin icons / source badges without a
 	// second roundtrip. An omitted kind selects normal conversations.
+	agentID, validAgent := workspacedto.AgentInput(c.Query("agent_id"), 0)
+	if !validAgent {
+		_ = c.Error(errors.NewNotFoundError("Agent not found"))
+		return
+	}
 	result, err := h.sessionService.ListSessions(ctx, &types.SessionListQuery{
 		Kind:     kind,
 		Keyword:  c.Query("keyword"),
 		Source:   c.Query("source"),
-		AgentID:  c.Query("agent_id"),
+		AgentID:  agentID,
 		Page:     pagination.Page,
 		PageSize: pagination.PageSize,
 	})
@@ -354,7 +360,7 @@ func (h *Handler) GetSessionsByTenant(c *gin.Context) {
 	items, _ := result.Data.([]*types.SessionListItem)
 	c.JSON(http.StatusOK, sessionListResponse{
 		Success:  true,
-		Data:     items,
+		Data:     workspacedto.Sessions(items),
 		Total:    result.Total,
 		Page:     result.Page,
 		PageSize: result.PageSize,

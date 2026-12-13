@@ -11,6 +11,7 @@ import (
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/models/asr"
+	"github.com/Tencent/WeKnora/internal/handler/workspacedto"
 	"github.com/Tencent/WeKnora/internal/types"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
 	"github.com/gin-gonic/gin"
@@ -71,7 +72,11 @@ func (h *Handler) TranscribeVoiceInput(c *gin.Context) {
 		_ = c.Error(apperrors.NewBadRequestError(parseErr.Error()))
 		return
 	}
-	agentID := strings.TrimSpace(c.PostForm("agent_id"))
+	agentID, validAgent := workspacedto.AgentInput(strings.TrimSpace(c.PostForm("agent_id")), sourceTenantID)
+	if !validAgent {
+		_ = c.Error(apperrors.NewNotFoundError("Agent not found"))
+		return
+	}
 	if agentID == "" {
 		_ = c.Error(apperrors.NewBadRequestError("agent_id is required"))
 		return

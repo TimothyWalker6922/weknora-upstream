@@ -153,15 +153,9 @@
       </div>
       <p class="section-description">
         {{ $t('tenantMember.sectionDescription') }}
-        <a
-          class="doc-link"
-          :href="docsUrl('tenantAuth')"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {{ $t('tenantMember.learnRbacGuide') }}
-          <t-icon name="link" class="link-icon" />
-        </a>
+        <t-popup content="成员资格与角色由当前工作区核验。角色变更后，请重新确认可访问的资料范围。" trigger="click">
+          <t-button variant="text" theme="primary" size="small">{{ $t('tenantMember.learnRbacGuide') }}</t-button>
+        </t-popup>
       </p>
     </div>
 
@@ -530,7 +524,6 @@ import {
   revokeInvitation,
   type TenantInvitation,
 } from '@/api/tenant/invitations'
-import { docsUrl } from '@/utils/docsUrl'
 import {
   listAuditLog,
   type AuditLog,

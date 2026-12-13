@@ -46,7 +46,7 @@ var legacyHandlePrefixes = map[byte]string{
 	'c': chunkHandlePrefix, 'd': docHandlePrefix, 'b': kbHandlePrefix, 'w': webHandlePrefix,
 }
 
-var durableURIRE = regexp.MustCompile(`(?i)weknora://(kb|doc|chunk)/([0-9A-Za-z][0-9A-Za-z_\-]*)`)
+var durableURIRE = regexp.MustCompile(`(?i)(?:weknora|native)://(kb|doc|chunk)/([0-9A-Za-z][0-9A-Za-z_\-]*)`)
 
 // parseSourceHandleToken returns the canonical handle for one scheme-shaped
 // token, or "" when the token body is not a positive integer.
@@ -193,7 +193,7 @@ func (r *sourceRegistry) UnresolvedTextHandles(text string) []string {
 // Registration only makes the object addressable; tools still authorize
 // every durable ID they receive.
 func (r *sourceRegistry) EncodeDurableURIs(text string) string {
-	if r == nil || text == "" || !strings.Contains(strings.ToLower(text), durableURIScheme) {
+	if r == nil || text == "" || !strings.Contains(text, "://") {
 		return text
 	}
 	return durableURIRE.ReplaceAllStringFunc(text, func(uri string) string {
@@ -218,7 +218,7 @@ func (r *sourceRegistry) registerDurable(kind, id string) string {
 }
 
 // ExpandHandleText renders handles in user-visible text. Workspace objects
-// become weknora:// links the client resolves, web pages become their URL,
+// become native:// links the client resolves, web pages become their URL,
 // and a chunk becomes a citation when it is current evidence, or its
 // document otherwise. Unknown handles are dropped, like unknown <ref/> tags.
 func (r *sourceRegistry) ExpandHandleText(text string) string {
@@ -226,18 +226,23 @@ func (r *sourceRegistry) ExpandHandleText(text string) string {
 		return text
 	}
 	return r.rewriteHandleTokens(text, func(_, handle string) string {
-		prefix, _, chunk, ok := r.resolveSourceHandle(handle)
+		prefix, durable, chunk, ok := r.resolveSourceHandle(handle)
 		if !ok {
 			return ""
 		}
-		if prefix != chunkHandlePrefix {
-			return r.durableTextForHandle(handle)
+		switch prefix {
+		case kbHandlePrefix:
+			return "native://kb/" + durable
+		case docHandlePrefix:
+			return "native://doc/" + durable
+		case webHandlePrefix:
+			return durable
 		}
 		if tag := r.citationTag(handle); tag != "" {
 			return tag
 		}
 		if chunk.KnowledgeID != "" {
-			return durableURI(durableKindDocument, chunk.KnowledgeID)
+			return "native://doc/" + chunk.KnowledgeID
 		}
 		return ""
 	})

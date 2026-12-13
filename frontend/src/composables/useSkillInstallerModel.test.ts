@@ -101,7 +101,7 @@ test('missing, empty and failed agent loads fall back to the last chat model wit
     assert.equal(f.model.installerModelId.value, 'last-chat')
     // With no user record the read is namespaced to "anon" — never the
     // un-scoped legacy key another account could inherit.
-    assert.deepEqual(keys, ['WeKnora_anon_last_chat_model'])
+    assert.deepEqual(keys, ['Native_anon_last_chat_model'])
     assert.equal(f.writes.length, 0)
     assert.deepEqual(f.errors, [])
   }
@@ -109,7 +109,7 @@ test('missing, empty and failed agent loads fall back to the last chat model wit
 
 test('the last chat model is scoped per user: another account does not inherit the pick', async () => {
   const f = fixture({ userId: 'u1', load: async () => ({ data: null }) })
-  f.store.set('WeKnora_u1_last_chat_model', 'model-u1')
+  f.store.set('Native_u1_last_chat_model', 'model-u1')
   await f.model.loadInstallerModel()
   assert.equal(f.model.installerModelId.value, 'model-u1')
 
@@ -119,7 +119,7 @@ test('the last chat model is scoped per user: another account does not inherit t
   await f.model.loadInstallerModel()
   assert.equal(f.model.installerModelId.value, '', 'u2 must not inherit u1’s remembered model')
 
-  f.store.set('WeKnora_u2_last_chat_model', 'model-u2')
+  f.store.set('Native_u2_last_chat_model', 'model-u2')
   await f.model.loadInstallerModel()
   assert.equal(f.model.installerModelId.value, 'model-u2')
 })

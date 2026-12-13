@@ -971,8 +971,8 @@ const TOOL_NAME_KEYS: Record<string, string> = {
   read_page: 'agentStream.tools.readPage',
   select_tab: 'agentStream.tools.selectTab',
   fill_page: 'agentStream.tools.fillPage',
-  search_weknora_docs: 'agentStream.tools.searchWeKnoraDocs',
-  read_weknora_doc: 'agentStream.tools.readWeKnoraDoc',
+  search_product_docs: 'agentStream.tools.searchProductDocs',
+  read_product_doc: 'agentStream.tools.readProductDoc',
 };
 
 const getLocalizedToolName = (toolName?: string | null): string => {
@@ -1175,7 +1175,7 @@ const openWeKnoraEntity = async (el: HTMLElement) => {
     }
   } catch (error) {
     win?.close();
-    console.error('Failed to open WeKnora entity link:', error);
+    console.error('Failed to open resource link:', error);
     MessagePlugin.warning(t('agentStream.citation.loadFailed'));
   }
 };

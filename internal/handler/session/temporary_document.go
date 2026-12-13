@@ -10,6 +10,7 @@ import (
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/filetransport"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/handler/workspacedto"
 	"github.com/Tencent/WeKnora/internal/types"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
 	"github.com/gin-gonic/gin"
@@ -63,7 +64,12 @@ func (h *Handler) UploadTemporaryDocument(c *gin.Context) {
 		c.Error(apperrors.NewBadRequestError(parseErr.Error()))
 		return
 	}
-	agent, resourceTenantID, _ := h.resolveAgent(ctx, c, c.PostForm("agent_id"), sourceTenantID)
+	id, validAgent := workspacedto.AgentInput(c.PostForm("agent_id"), sourceTenantID)
+	if !validAgent {
+		_ = c.Error(apperrors.NewNotFoundError("Agent not found"))
+		return
+	}
+	agent, resourceTenantID, _ := h.resolveAgent(ctx, c, id, sourceTenantID)
 	if sourceTenantID != 0 && agent == nil {
 		c.Error(apperrors.NewNotFoundError("Shared agent not found"))
 		return

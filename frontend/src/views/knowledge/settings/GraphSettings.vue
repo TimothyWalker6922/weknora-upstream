@@ -336,7 +336,6 @@ import { useI18n } from 'vue-i18n'
 import { extractTextRelations, fabriText, fabriTag, type Node, type Relation } from '@/api/initialization'
 import { useEditorResourcesStore } from '@/stores/editorResources'
 import { useAuthStore } from '@/stores/auth'
-import { docsUrl } from '@/utils/docsUrl'
 
 const { t } = useI18n()
 const authStore = useAuthStore()
@@ -604,12 +603,8 @@ const loadSystemInfo = async (force = false) => {
   }
 }
 
-const graphGuideUrl =
-  import.meta.env.VITE_KG_GUIDE_URL || docsUrl('knowledgeGraph')
-
-// Open guide documentation to show how to enable graph database
 const handleOpenGraphGuide = () => {
-  window.open(graphGuideUrl, '_blank', 'noopener')
+  MessagePlugin.info('请联系部署管理员核对图谱服务和工作区授权。启用后重新打开本页查看状态。')
 }
 
 // 初始化

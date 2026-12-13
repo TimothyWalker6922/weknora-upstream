@@ -303,6 +303,9 @@ export async function register(data: RegisterRequest): Promise<RegisterResponse>
 let autoSetupPromise: Promise<LoginResponse> | null = null
 
 export function autoSetup(): Promise<LoginResponse> {
+  if (import.meta.env.MODE === 'hb-workspace') {
+    return Promise.resolve({success: false, message: '请使用统一身份登录'})
+  }
   if (autoSetupPromise) return autoSetupPromise
 
   const request = (async () => {

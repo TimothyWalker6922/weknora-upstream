@@ -103,5 +103,29 @@ export function workspaceMessages() {
     if (typeof group?.[key] !== 'string') throw Error('Unknown workspace message: ' + path)
     group[key] = value
   }
+  // Do not ship documentation for unmounted deployment or publishing panels.
+  delete messages.assistant.settingsPages.weknoracloud
+  delete messages.kbSettings.parser.engines.weknoracloud
+  delete messages.settings.weknoraCloud
+  delete messages.integrations.claw
+  delete messages.integrations.api
+  delete messages.embedPublish.webhookSecretPlaceholder
+  for (const name of ['TemplateTitle','DockerImage','DockerImageHint','TemplateOverview',
+    'TemplateDescription','StandardTemplate','DesktopTemplate']) {
+    delete messages.settings.sandbox['weknora' + name]
+  }
+  return publicToolLabels(messages)
+}
+
+// The test renderer and the workspace build must use identical public keys.
+// Call only on a cloned dictionary so the standalone reference is untouched.
+export function publicToolLabels(messages) {
+  const stream = messages.agentStream
+  stream.productDocs = stream.weknoraDocs
+  stream.tools.searchProductDocs = stream.tools.searchWeKnoraDocs
+  stream.tools.readProductDoc = stream.tools.readWeKnoraDoc
+  delete stream.weknoraDocs
+  delete stream.tools.searchWeKnoraDocs
+  delete stream.tools.readWeKnoraDoc
   return messages
 }

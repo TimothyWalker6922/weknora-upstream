@@ -302,11 +302,11 @@ function seafileWithin(id: string, parent: string): boolean {
 function dingtalkWithin(sel: string, ancestorId: string): boolean {
   if (!sel.startsWith('dingtalk:v1?')) return false
   try {
-    const selParams = new URL('https://weknora.local/?' + sel.slice('dingtalk:v1?'.length)).searchParams
+    const selParams = new URL('https://local.invalid/?' + sel.slice('dingtalk:v1?'.length)).searchParams
     const selWs = selParams.get('workspace')
     if (!selWs) return false
     if (!ancestorId.startsWith('dingtalk:v1?')) return selWs === ancestorId
-    const ancParams = new URL('https://weknora.local/?' + ancestorId.slice('dingtalk:v1?'.length)).searchParams
+    const ancParams = new URL('https://local.invalid/?' + ancestorId.slice('dingtalk:v1?'.length)).searchParams
     const ancNode = ancParams.get('node')
     return selWs === ancParams.get('workspace') && !!ancNode && selParams.getAll('ancestor').includes(ancNode)
   } catch {

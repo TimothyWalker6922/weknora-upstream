@@ -19,8 +19,8 @@ func TestOutputTextExpandsHandlesAnywhereWithoutTouchingProse(t *testing.T) {
 	got := registry.DecodeOutputText(
 		"维生素 B1 与 W6 型号; 入库 kb://1, 文档 doc://1, 来源 [榜单](url://1), 片段 chunk://1, 未知 kb://9.")
 	require.Equal(t,
-		"维生素 B1 与 W6 型号; 入库 weknora://kb/kb-real, 文档 weknora://doc/doc-real, "+
-			"来源 [榜单](https://example.com/hot), 片段 weknora://doc/doc-real, 未知 .",
+		"维生素 B1 与 W6 型号; 入库 native://kb/kb-real, 文档 native://doc/doc-real, "+
+			"来源 [榜单](https://example.com/hot), 片段 native://doc/doc-real, 未知 .",
 		got)
 }
 
@@ -48,7 +48,7 @@ func TestStreamDecoderExpandsHandlesSplitAtAnyByte(t *testing.T) {
 	registry.RegisterKnowledgeBase("kb-real")
 	registry.RegisterWeb("https://example.com/a", "")
 	text := "undo: kb://1 then url://1; doc text ends with k"
-	want := "undo: weknora://kb/kb-real then https://example.com/a; doc text ends with k"
+	want := "undo: native://kb/kb-real then https://example.com/a; doc text ends with k"
 	for split := 1; split < len(text); split++ {
 		decoder := registry.StreamDecoder()
 		got := decoder.Feed(text[:split]) + decoder.Feed(text[split:]) + decoder.Flush()
@@ -171,7 +171,7 @@ func TestHistoryAnswerWithDurableURIsReplaysAsHandles(t *testing.T) {
 	})
 	require.Equal(t, "已写入 kb://1", encoded[0].Content)
 	require.Equal(t, "target kb://1", encoded[0].ReasoningContent)
-	require.Equal(t, "已写入 weknora://kb/kb-real", registry.DecodeOutputText(encoded[0].Content))
+	require.Equal(t, "已写入 native://kb/kb-real", registry.DecodeOutputText(encoded[0].Content))
 }
 
 func mustJSON(t *testing.T, value string) string {
@@ -179,4 +179,11 @@ func mustJSON(t *testing.T, value string) string {
 	encoded, err := json.Marshal(value)
 	require.NoError(t, err)
 	return string(encoded)
+}
+
+func TestWorkspaceReferenceRoundTrip(t *testing.T) {
+	registry := NewRegistry(true)
+	inputs := registry.EncodeMessages([]chat.Message{{Role: "assistant", Content: "native://doc/report-7 weknora://doc/report-7"}})
+	require.Equal(t, "doc://1 doc://1", inputs[0].Content)
+	require.Equal(t, "native://doc/report-7 native://doc/report-7", registry.DecodeOutputText(inputs[0].Content))
 }

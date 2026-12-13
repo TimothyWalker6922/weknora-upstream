@@ -229,7 +229,7 @@ function visibleIndentedImageSpans(markdown: string, spans: ImageHrefSpan[]): Se
   // Indentation can mean code or a continuation of a list item. Tag each
   // candidate in a copy of the source so the lexer can tell occurrences apart,
   // even when the same image also appears as literal code in the document.
-  let marker = 'weknorapreviewimagespan'
+  let marker = 'nativepreviewimagespan'
   while (markdown.includes(marker)) marker += 'x'
   const parts: string[] = []
   let previous = 0

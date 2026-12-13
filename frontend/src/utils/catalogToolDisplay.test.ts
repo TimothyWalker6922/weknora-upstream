@@ -63,8 +63,8 @@ test('every backend catalog operation has a label in every UI locale', () => {
 test('operation and product-doc tools have dedicated display types', () => {
   assert.equal(getCatalogToolDisplayType('find_operations'), 'find_operations')
   assert.equal(getCatalogToolDisplayType('run_operation'), 'run_operation')
-  assert.equal(getCatalogToolDisplayType('search_weknora_docs'), 'search_weknora_docs')
-  assert.equal(getCatalogToolDisplayType('read_weknora_doc'), 'read_weknora_doc')
+  assert.equal(getCatalogToolDisplayType('search_product_docs'), 'search_product_docs')
+  assert.equal(getCatalogToolDisplayType('read_product_doc'), 'read_product_doc')
   assert.equal(getCatalogToolDisplayType('web_search'), undefined)
 })
 
@@ -83,14 +83,14 @@ test('titles name the operation, query, or page instead of the raw tool id', () 
     'agentStream.tools.runOperation：knowledge.get',
   )
   assert.equal(
-    getCatalogToolTitle(t, { tool_name: 'search_weknora_docs', arguments: { query: 'Wiki' }, pending: true }),
-    'agentStream.toolStatus.calling agentStream.tools.searchWeKnoraDocs：「Wiki」',
+    getCatalogToolTitle(t, { tool_name: 'search_product_docs', arguments: { query: 'Wiki' }, pending: true }),
+    'agentStream.toolStatus.calling agentStream.tools.searchProductDocs：「Wiki」',
   )
   assert.equal(
     getCatalogToolTitle(t, {
-      tool_name: 'read_weknora_doc', success: false, arguments: { path: '03-features/14-wiki' },
+      tool_name: 'read_product_doc', success: false, arguments: { path: '03-features/14-wiki' },
     }),
-    'agentStream.toolStatus.calledFailed agentStream.tools.readWeKnoraDoc：「03-features/14-wiki」',
+    'agentStream.toolStatus.calledFailed agentStream.tools.readProductDoc：「03-features/14-wiki」',
   )
   assert.equal(getCatalogToolTitle(t, { tool_name: 'web_search' }), '')
 })

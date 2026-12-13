@@ -787,7 +787,7 @@ onMounted(async () => {
     return
   }
 
-  localStorage.removeItem('weknora_auto_setup_failed')
+  localStorage.removeItem('native_auto_setup_failed')
   try {
     const response = await autoSetup()
     if (response.success) {

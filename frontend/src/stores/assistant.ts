@@ -105,14 +105,14 @@ export interface AssistantContextAction {
   disabled?: boolean
 }
 
-const SESSION_KEY_PREFIX = 'weknora:assistant-session'
-const VISIBLE_KEY_PREFIX = 'weknora:assistant-visible'
-const MODEL_KEY_PREFIX = 'weknora:assistant-model'
-const ACCESS_KEY_PREFIX = 'weknora:assistant-access'
-const PAGE_ACCESS_KEY_PREFIX = 'weknora:assistant-page-access'
-const LAYOUT_KEY = 'weknora:assistant-layout'
-const WIDTH_KEY = 'weknora:assistant-width'
-const ENTRY_KEY = 'weknora:assistant-entry'
+const SESSION_KEY_PREFIX = 'native:assistant-session'
+const VISIBLE_KEY_PREFIX = 'native:assistant-visible'
+const MODEL_KEY_PREFIX = 'native:assistant-model'
+const ACCESS_KEY_PREFIX = 'native:assistant-access'
+const PAGE_ACCESS_KEY_PREFIX = 'native:assistant-page-access'
+const LAYOUT_KEY = 'native:assistant-layout'
+const WIDTH_KEY = 'native:assistant-width'
+const ENTRY_KEY = 'native:assistant-entry'
 
 /** Docked pushes the page aside; floating hovers over it. Neither blocks it. */
 export type AssistantLayout = 'docked' | 'floating'

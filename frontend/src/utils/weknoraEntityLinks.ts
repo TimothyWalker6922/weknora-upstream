@@ -7,15 +7,15 @@ export interface WeKnoraEntityRef {
 
 export type WeKnoraEntityLinkLabels = Record<WeKnoraEntityKind, string>
 
-export const WEKNORA_ENTITY_LINK_CLASS = 'weknora-entity-link'
+export const WEKNORA_ENTITY_LINK_CLASS = 'native-entity-link'
 
 const URI_BODY = '(kb|doc|chunk)/([0-9A-Za-z][0-9A-Za-z_-]*)'
-const URI_EXACT_RE = new RegExp(`^weknora://${URI_BODY}$`, 'i')
-const URI_IN_TEXT_RE = new RegExp(`weknora://${URI_BODY}`, 'gi')
+const URI_EXACT_RE = new RegExp(`^native://${URI_BODY}$`, 'i')
+const URI_IN_TEXT_RE = new RegExp(`native://${URI_BODY}`, 'gi')
 const HREF_RE = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i
 const SKIPPED_TAGS = new Set(['code', 'pre', 'a', 'button', 'svg', 'math'])
 
-/** Parses a `weknora://kb|doc|chunk/<id>` durable URI emitted by the model-context codec. */
+/** Parses a `native://kb|doc|chunk/<id>` durable URI emitted by the model-context codec. */
 export function parseWeKnoraEntityURI(value: string | null | undefined): WeKnoraEntityRef | null {
   const match = URI_EXACT_RE.exec((value || '').trim())
   if (!match) return null
@@ -32,14 +32,14 @@ function entityOpenTag(ref: WeKnoraEntityRef, labels: WeKnoraEntityLinkLabels): 
 }
 
 /**
- * Turns `weknora://` URIs in rendered chat HTML into clickable entity chips.
+ * Turns `native://` URIs in rendered chat HTML into clickable entity chips.
  * Markdown links keep their text; bare URIs in prose show the real ID, since
  * the model writes them where an ID is meant. The kind label is the tooltip.
  * Text inside code, pre and ordinary links is left alone. Must run before
- * DOMPurify, whose URI allowlist would otherwise strip the `weknora:` scheme.
+ * DOMPurify, whose URI allowlist would otherwise strip the `native:` scheme.
  */
 export function renderWeKnoraEntityLinks(html: string, labels: WeKnoraEntityLinkLabels): string {
-  if (!html || !/weknora:\/\//i.test(html)) return html
+  if (!html || !/native:\/\//i.test(html)) return html
   const parts = html.split(/(<[^>]*>)/)
   const skipDepth = new Map<string, number>()
   let skipping = 0

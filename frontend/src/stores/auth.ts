@@ -248,9 +248,9 @@ export const useAuthStore = defineStore('auth', () => {
       // remembered pick. The un-namespaced legacy key is cleaned up for
       // browsers upgraded from before user scoping.
       safeRemoveItem(userKey('last_chat_model'))
-      safeRemoveItem('weknora_last_chat_model_id')
+      safeRemoveItem('native_last_chat_model_id')
       sessionMemory.removeItem('current_kb')
-      const raw = localStorage.getItem('WeKnora_settings')
+      const raw = localStorage.getItem('Native_settings')
       if (raw) {
         const parsed = JSON.parse(raw)
         if (parsed && typeof parsed === 'object') {
@@ -266,7 +266,7 @@ export const useAuthStore = defineStore('auth', () => {
           parsed.selectedFiles = []
           parsed.selectedFileKbMap = {}
           parsed.knowledgeBaseId = ''
-          localStorage.setItem('WeKnora_settings', JSON.stringify(parsed))
+          localStorage.setItem('Native_settings', JSON.stringify(parsed))
         }
       }
     } catch (e) {
@@ -487,7 +487,7 @@ export const useAuthStore = defineStore('auth', () => {
     sessionMemory.clear()
     isLiteMode.value = false
     try {
-      sessionStorage.removeItem('weknora_lite_last_path')
+      sessionStorage.removeItem('native_lite_last_path')
     } catch {
       /* ignore */
     }
