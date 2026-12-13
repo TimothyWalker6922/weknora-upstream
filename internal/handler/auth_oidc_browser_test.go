@@ -38,7 +38,12 @@ func TestNativeBrowserLogin(t *testing.T) {
 	t.Setenv("SSRF_WHITELIST", "127.0.0.1")
 	utils.ResetSSRFWhitelistForTest()
 	t.Cleanup(utils.ResetSSRFWhitelistForTest)
-	db, err := gorm.Open(postgres.Open("dbname=hb_oidc_test sslmode=disable"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	selected := os.Getenv("HB_TEST_SELECTED") == "isolated"
+	database := "hb_oidc_test"
+	if selected {
+		database = "hb_browser_choice"
+	}
+	db, err := gorm.Open(postgres.Open("dbname="+database+" sslmode=disable"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
 		t.Fatal("fixture DB")
 	}
@@ -49,20 +54,30 @@ func TestNativeBrowserLogin(t *testing.T) {
 	defer pool.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
-	const uid = "44444444-4444-4444-8444-444444444444"
-	const subject = "f1a586d1-bd32-43f9-9202-21f129d70c67"
-	if _, err := pool.ExecContext(ctx, "INSERT INTO users(id,username,email,password_hash,tenant_id) VALUES ($1,'native-only','different@example.invalid','disabled',1)", uid); err != nil {
-		t.Fatal("user")
-	}
-	until := time.Now().UTC().Truncate(time.Second).Add(2 * time.Minute)
-	if r, err := hboidc.Reconcile(ctx, pool, issuer, hboidc.Change{Subject: subject, UserID: uid, Revision: 1, ValidUntil: until}); err != nil || !r.Changed {
-		t.Fatal("binding")
-	}
-	if r, err := hboidc.ReconcileMember(ctx, pool, issuer, hboidc.MemberChange{Subject: subject, UserID: uid, TenantID: 2, Role: "viewer", Revision: 1, BindingRevision: 1}); err != nil || !r.Changed {
-		t.Fatal("member")
-	}
-	if r, err := hboidc.ReconcileWorkspace(ctx, pool, issuer, hboidc.WorkspaceChange{Subject: subject, UserID: uid, TenantID: 2, BindingRevision: 1, MemberRevision: 1, Epoch: 7, ValidUntil: until}); err != nil || !r.Changed {
-		t.Fatal("workspace")
+	uid := "44444444-4444-4444-8444-444444444444"
+	if selected {
+		// Only the private selector may establish this workspace. Never
+		// synthesize a second binding or overwrite the live projection here.
+		uid = "11111111-1111-4111-8111-111111111111"
+		var ready bool
+		if err := pool.QueryRowContext(ctx, `SELECT count(*)=1 FROM hb_live_workspace WHERE user_id=$1 AND tenant_id=2 AND epoch=4`, uid).Scan(&ready); err != nil || !ready {
+			t.Fatal("missing selected workspace")
+		}
+	} else {
+		const subject = "f1a586d1-bd32-43f9-9202-21f129d70c67"
+		if _, err := pool.ExecContext(ctx, "INSERT INTO users(id,username,email,password_hash,tenant_id) VALUES ($1,'native-only','different@example.invalid','disabled',1)", uid); err != nil {
+			t.Fatal("user")
+		}
+		until := time.Now().UTC().Truncate(time.Second).Add(2 * time.Minute)
+		if r, err := hboidc.Reconcile(ctx, pool, issuer, hboidc.Change{Subject: subject, UserID: uid, Revision: 1, ValidUntil: until}); err != nil || !r.Changed {
+			t.Fatal("binding")
+		}
+		if r, err := hboidc.ReconcileMember(ctx, pool, issuer, hboidc.MemberChange{Subject: subject, UserID: uid, TenantID: 2, Role: "viewer", Revision: 1, BindingRevision: 1}); err != nil || !r.Changed {
+			t.Fatal("member")
+		}
+		if r, err := hboidc.ReconcileWorkspace(ctx, pool, issuer, hboidc.WorkspaceChange{Subject: subject, UserID: uid, TenantID: 2, BindingRevision: 1, MemberRevision: 1, Epoch: 7, ValidUntil: until}); err != nil || !r.Changed {
+			t.Fatal("workspace")
+		}
 	}
 	port, err := os.ReadFile(filepath.Join(dir, "web-port"))
 	if err != nil {

@@ -69,6 +69,10 @@ func installWorkspaceResources(t *testing.T, ctx context.Context, pool *sql.DB) 
  ('40100000-0000-4000-8000-000000000003',2,'合成临时资料',true,'','','');
  INSERT INTO knowledges(tenant_id,knowledge_base_id,type,title,source,parse_status)
  VALUES(2,'40100000-0000-4000-8000-000000000002','file','合成目录条目','fixture','pending')`)
+	if os.Getenv("HB_TEST_SELECTED") == "isolated" {
+		run(`INSERT INTO knowledge_bases(id,tenant_id,name,is_temporary,embedding_model_id,summary_model_id,rerank_model_id)
+ VALUES ('40100000-0000-4000-8000-000000000004',3,'合成部门三目录',false,'','','')`)
+	}
 }
 
 func mountWorkspaceReads(router *gin.Engine, db *gorm.DB, cfg *config.Config, accounts interfaces.UserService, tenants interfaces.TenantService, auth gin.HandlerFunc) {
