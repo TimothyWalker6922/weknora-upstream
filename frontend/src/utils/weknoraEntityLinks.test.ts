@@ -4,7 +4,7 @@ import test from 'node:test'
 import { marked } from 'marked'
 
 import { renderChatMarkdown } from './chatMarkdownRenderer.ts'
-import { parseWeKnoraEntityURI, renderWeKnoraEntityLinks } from './weknoraEntityLinks.ts'
+import { entityRoute, parseWeKnoraEntityURI, renderWeKnoraEntityLinks } from './weknoraEntityLinks.ts'
 
 const LABELS = { kb: '知识库', doc: '文档', chunk: '片段' }
 const KB_ID = 'kb-0001'
@@ -59,4 +59,16 @@ test('renderChatMarkdown renders weknora links only when labels are supplied', (
   assert.match(linked, new RegExp(`data-entity-kind="kb" data-entity-id="${KB_ID}">热榜知识库</span>`))
   assert.match(linked, new RegExp(`data-entity-kind="doc" data-entity-id="${DOC_ID}">${DOC_ID}</span>`))
   assert.doesNotMatch(linked, /href="native:/)
+})
+
+test('entity navigation requires a successful matching resource and its parent identifiers', () => {
+  const ref = { kind: 'chunk', id: 'c1' } as const
+  const data = { id: ref.id, knowledge_base_id: KB_ID, knowledge_id: DOC_ID }
+  assert.equal(entityRoute(ref, { success: false, data }), null)
+  assert.equal(entityRoute(ref, { success: true, data: { ...data, id: 'other' } }), null)
+  assert.equal(entityRoute(ref, { success: true, data: { ...data, knowledge_id: undefined } }), null)
+  assert.equal(entityRoute(ref, { success: true, data: { ...data, knowledge_base_id: '../other' } }), null)
+  assert.deepEqual(entityRoute(ref, { success: true, data }), {
+    path: '/platform/knowledge-bases/' + KB_ID, query: { knowledge_id: DOC_ID },
+  })
 })

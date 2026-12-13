@@ -884,8 +884,9 @@ import {
   renderChatMarkdown,
   wrapChatMarkdownTables,
 } from '@/utils/chatMarkdownRenderer';
-import { getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base';
-import { WEKNORA_ENTITY_LINK_CLASS, type WeKnoraEntityKind } from '@/utils/weknoraEntityLinks';
+import { currentLogin } from '@/utils/sessionMemory';
+import { getKnowledgeBaseById, getChunkByIdOnly, getKnowledgeDetails } from '@/api/knowledge-base';
+import { WEKNORA_ENTITY_LINK_CLASS, parseWeKnoraEntityURI, entityRoute } from '@/utils/weknoraEntityLinks';
 import {
   appendMermaidSvgCache,
   createMermaidCodeRenderer,
@@ -1142,41 +1143,22 @@ const openRouteInNewTab = (path: string) => {
   window.open(href, '_blank', 'noopener,noreferrer');
 };
 
-const resolveEntityRoute = async (kind: WeKnoraEntityKind, id: string) => {
-  if (kind === 'kb') return { path: `/platform/knowledge-bases/${encodeURIComponent(id)}` };
-  const res: any = kind === 'doc' ? await getKnowledgeDetails(id) : await getChunkByIdOnly(id);
-  const data = res?.data;
-  const kbId = data?.knowledge_base_id;
-  const knowledgeId = kind === 'doc' ? id : data?.knowledge_id;
-  if (!kbId) return null;
-  return {
-    path: `/platform/knowledge-bases/${encodeURIComponent(kbId)}`,
-    query: knowledgeId ? { knowledge_id: knowledgeId } : {},
-  };
-};
-
-// Documents and chunks need a lookup to find their knowledge base, so the tab
-// is opened synchronously (keeping the click's popup permission) and pointed
-// at the route once it resolves. Access is still checked by the target page.
+// A new tab has no in-memory identity. Stay in the authorized SPA.
 const openWeKnoraEntity = async (el: HTMLElement) => {
-  const kind = el.getAttribute('data-entity-kind') as WeKnoraEntityKind | null;
-  const id = el.getAttribute('data-entity-id') || '';
-  if (!kind || !id || props.embedToken) return;
-  const win = kind === 'kb' ? null : window.open('about:blank', '_blank');
+  if (props.embedToken) return;
+  const ref = parseWeKnoraEntityURI(`native://${el.dataset.entityKind || ''}/${el.dataset.entityId || ''}`);
+  const active = currentLogin();
+  const tenant = authStore.tenant?.id;
+  if (!ref || !tenant || !active()) return;
   try {
-    const route = await resolveEntityRoute(kind, id);
-    if (!route) throw new Error('entity has no knowledge base');
-    const href = router.resolve(route).href;
-    if (win) {
-      win.opener = null;
-      win.location.href = href;
-    } else {
-      window.open(href, '_blank', 'noopener,noreferrer');
-    }
-  } catch (error) {
-    win?.close();
-    console.error('Failed to open resource link:', error);
-    MessagePlugin.warning(t('agentStream.citation.loadFailed'));
+    const lookup = { kb: getKnowledgeBaseById, doc: getKnowledgeDetails, chunk: getChunkByIdOnly };
+    const response = await lookup[ref.kind](ref.id);
+    if (!active() || tenant !== authStore.tenant?.id) return;
+    const target = entityRoute(ref, response);
+    if (!target) throw new Error('Unavailable');
+    await router.push(target);
+  } catch {
+    if (active() && tenant === authStore.tenant?.id) MessagePlugin.warning(t('agentStream.citation.loadFailed'));
   }
 };
 

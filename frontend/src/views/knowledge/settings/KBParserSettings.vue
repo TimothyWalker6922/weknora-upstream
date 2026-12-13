@@ -10,8 +10,9 @@
       <span>{{ $t('kbSettings.parser.loading') }}</span>
     </div>
 
-    <div v-else-if="fileTypeGroups.length === 0" class="empty-hint">
-      <p>{{ $t('kbSettings.parser.noEngineAvailable') }}</p>
+    <div v-else-if="failed || fileTypeGroups.length === 0" class="empty-hint">
+      <p>{{ $t(failed ? 'workspace.failed' : 'kbSettings.parser.noEngineAvailable') }}</p>
+      <t-button variant="text" theme="primary" @click="loadEngines(true)">{{ $t('workspace.retry') }}</t-button>
     </div>
 
     <div v-else class="settings-group" :class="{ 'settings-group--embedded': embedded }">
@@ -56,7 +57,8 @@
               {{ $t('kbSettings.parser.xlsxFirstRowAsHeader') }}
             </t-checkbox>
             <div v-if="!hasAvailableEngine(group.extensions)" class="no-engine-warning">
-              <a class="go-settings" @click.prevent="goToParserSettings">{{ $t('kbSettings.parser.goConfig') }}</a>
+              <span>{{ $t('workspace.managed') }}</span>
+              <t-button variant="text" theme="primary" @click="loadEngines(true)">{{ $t('workspace.retry') }}</t-button>
             </div>
           </div>
         </div>
@@ -70,8 +72,6 @@ import { ref, watch, computed, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { type ParserEngineInfo } from '@/api/system'
 import { useEditorResourcesStore } from '@/stores/editorResources'
-import { useUIStore } from '@/stores/ui'
-import { storeToRefs } from 'pinia'
 
 const { t } = useI18n()
 const editorResources = useEditorResourcesStore()
@@ -117,7 +117,6 @@ const emit = defineEmits<{
   'update:parserEngineRules': [value: ParserEngineRule[]]
 }>()
 
-const uiStore = useUIStore()
 const localEngineRules = ref<ParserEngineRule[]>([...props.parserEngineRules])
 const parserEngines = ref<ParserEngineInfo[]>([])
 const loading = ref(true)
@@ -330,16 +329,15 @@ function buildCompleteRules(): ParserEngineRule[] {
   return rules
 }
 
-function goToParserSettings() {
-  uiStore.openSettings('parser')
-}
-
+const failed = ref(false)
 async function loadEngines(force = false) {
   loading.value = true
   try {
+    failed.value = false
     await editorResources.ensureParserEngines(force)
     parserEngines.value = editorResources.parserEngines as ParserEngineInfo[]
   } catch {
+    failed.value = true
     parserEngines.value = []
   } finally {
     loading.value = false
@@ -349,13 +347,6 @@ async function loadEngines(force = false) {
 // Missing rules display getDefaultEngine() without turning a read-only visit
 // into a form edit. Only explicit user changes emit the completed rules.
 onMounted(loadEngines)
-
-const { showSettingsModal } = storeToRefs(uiStore)
-watch(showSettingsModal, (open, wasOpen) => {
-  if (wasOpen && !open) {
-    loadEngines(true)
-  }
-})
 
 watch(() => props.parserEngineRules, (v) => {
   localEngineRules.value = v?.length ? [...v] : []
@@ -506,16 +497,7 @@ watch(() => props.parserEngineRules, (v) => {
   color: var(--td-warning-color);
   line-height: 1.4;
 
-  .go-settings {
-    color: var(--td-brand-color);
-    cursor: pointer;
-    white-space: nowrap;
-    text-decoration: none;
 
-    &:hover {
-      text-decoration: underline;
-    }
-  }
 }
 
 // ---- 下拉选项样式 ----

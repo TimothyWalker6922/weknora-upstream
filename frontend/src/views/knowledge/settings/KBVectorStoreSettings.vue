@@ -10,7 +10,10 @@
       <span>{{ $t('kbSettings.vectorStore.loading') }}</span>
     </div>
 
-    <!-- CREATE mode: dropdown -->
+    <div v-else-if="props.mode === 'create' && failed" role="alert">
+      {{ $t('workspace.failed') }}
+      <t-button variant="text" theme="primary" @click="loadStores">{{ $t('workspace.retry') }}</t-button>
+    </div>
     <div v-else-if="props.mode === 'create'" class="settings-group">
       <div class="setting-row">
         <div class="setting-info">
@@ -54,13 +57,7 @@
             </t-option>
           </t-select>
           <p class="option-hint">{{ $t('kbSettings.vectorStore.immutableHint') }}</p>
-          <a
-            href="javascript:void(0)"
-            class="go-settings"
-            @click.prevent="goToVectorStoreSettings"
-          >
-            {{ $t('kbSettings.vectorStore.goGlobalSettings') }}
-          </a>
+          <p class="option-hint">{{ $t('workspace.managed') }}</p>
         </div>
       </div>
     </div>
@@ -95,7 +92,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { useUIStore } from '@/stores/ui'
 import { listVectorStores, type VectorStoreEntity } from '@/api/vector-store'
 import type { VectorStoreSource, VectorStoreStatus } from '@/api/knowledge-base'
 import VectorStoreBadge from '@/components/VectorStoreBadge.vue'
@@ -116,7 +112,6 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const uiStore = useUIStore()
 
 const loading = ref(false)
 const allStores = ref<VectorStoreEntity[]>([])
@@ -151,31 +146,23 @@ const handleChange = (val: string | undefined) => {
   emit('update:vectorStoreId', val || '')
 }
 
-// Open the global Settings panel directly on the Vector Stores
-// section. This follows the same pattern as the other KB editor "go
-// to settings" links (parser, storage, models): it talks to the UI
-// store rather than navigating via the router, so the host editor
-// modal stays mounted and can be returned to once the user closes the
-// settings panel.
-const goToVectorStoreSettings = () => {
-  uiStore.openSettings('vectorstore')
-}
-
-onMounted(async () => {
-  if (props.mode !== 'create') return
+const failed = ref(false)
+async function loadStores() {
+  if (props.mode !== 'create' || loading.value) return
   loading.value = true
+  failed.value = false
   try {
     const resp = await listVectorStores()
-    if (resp.success) allStores.value = resp.data || []
-  } catch (e) {
-    // Graceful degradation: if vector-store listing fails the dropdown
-    // simply renders only the "System default" entry, which is exactly
-    // the legacy behavior. The KB editor remains usable.
-    console.warn('[KBVectorStoreSettings] failed to load vector stores', e)
+    if (!resp.success || !Array.isArray(resp.data)) throw new Error('Unavailable')
+    allStores.value = resp.data
+  } catch {
+    allStores.value = []
+    failed.value = true
   } finally {
     loading.value = false
   }
-})
+}
+onMounted(loadStores)
 </script>
 
 <style lang="less" scoped>
@@ -283,14 +270,5 @@ onMounted(async () => {
   }
 }
 
-.go-settings {
-  font-size: var(--app-text-md);
-  color: var(--td-brand-color);
-  margin-top: 8px;
-  text-decoration: none;
 
-  &:hover {
-    text-decoration: underline;
-  }
-}
 </style>

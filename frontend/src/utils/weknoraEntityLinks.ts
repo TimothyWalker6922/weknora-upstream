@@ -88,3 +88,15 @@ export function renderWeKnoraEntityLinks(html: string, labels: WeKnoraEntityLink
   }
   return parts.join('')
 }
+
+// Route only to the resource returned by the corresponding permission-checked endpoint.
+export function entityRoute(ref: WeKnoraEntityRef, response: unknown) {
+  const result = response as { success?: boolean, data?: { id?: string, knowledge_base_id?: string, knowledge_id?: string } }
+  const row = result?.data
+  if (result?.success !== true || !row || row.id !== ref.id) return null
+  const kb = ref.kind === 'kb' ? row.id : row.knowledge_base_id
+  const doc = ref.kind === 'chunk' ? row.knowledge_id : ref.id
+  const valid = (value?: string) => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]*$/i.test(value)
+  if (!valid(kb) || !valid(doc)) return null
+  return { path: `/platform/knowledge-bases/${kb}`, query: ref.kind === 'kb' ? {} : { knowledge_id: doc } }
+}

@@ -2726,10 +2726,7 @@ const onDragOver = (e: DragEvent) => {
 };
 
 const handleGoToWebSearchSettings = () => {
-  uiStore.openSettings('websearch');
-  if (route.path !== '/platform/settings') {
-    router.push('/platform/settings');
-  }
+  MessagePlugin.info(t('workspace.search'));
 };
 
 const handleGoToWebSearchConfig = () => {

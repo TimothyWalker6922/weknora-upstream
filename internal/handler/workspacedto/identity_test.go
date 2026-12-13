@@ -65,3 +65,27 @@ func TestWorkspaceHistoryAndStream(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceLegacyReferences(t *testing.T) {
+	for _, kind := range []string{"kb", "doc", "chunk"} {
+		old := "weknora://" + kind + "/a-1"
+		current := "native://" + kind + "/a-1"
+		input := "查看 " + old + " [原件](" + old + ")，" + current
+		row := &types.Message{Role: "assistant", Content: input}
+		if got := Messages([]*types.Message{row})[0].Content; got != "查看 "+current+" [原件]("+current+")，"+current {
+			t.Fatal(got)
+		}
+		if row.Content != input {
+			t.Fatal("changed original reply")
+		}
+		row.Role = "user"
+		if Messages([]*types.Message{row})[0].Content != input {
+			t.Fatal("changed user content")
+		}
+		for _, s := range []string{"`" + old + "`", "~~~\n" + old + "\n~~~", "<code>" + old + "</code>", "[" + old + "](https://example.invalid)", "https://example.invalid/?query=" + old, old + "/nested", old + "?other"} {
+			if referenceView(s) != s {
+				t.Fatal("unexpected change", s)
+			}
+		}
+	}
+}

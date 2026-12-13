@@ -96,6 +96,12 @@ const copy = {
 
 export function workspaceMessages() {
   const messages = structuredClone(original)
+  messages.workspace = {
+    managed: '由平台管理员统一配置，如需调整请联系管理员。',
+    search: '离线工作区不提供公网搜索配置，请使用获准的知识库。',
+    failed: '暂时无法读取配置，请稍后重试。',
+    retry: '重新加载',
+  }
   for (const [path, value] of Object.entries(copy)) {
     const parts = path.split('.')
     const key = parts.pop()

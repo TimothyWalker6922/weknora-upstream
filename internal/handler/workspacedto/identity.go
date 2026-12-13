@@ -118,6 +118,9 @@ func Messages(rows []*types.Message) []*types.Message {
 			continue
 		}
 		m := *row
+		if row.Role == "assistant" {
+			m.Content = referenceView(row.Content)
+		}
 		m.AgentID = agent(row.AgentID)
 		m.PendingPrompt = prompt(row.PendingPrompt)
 		m.PromptHistory = prompts(row.PromptHistory)

@@ -821,10 +821,7 @@
                   </span>
                 </t-option>
               </t-select>
-              <a href="javascript:void(0)" class="go-settings-link"
-                @click.prevent="uiStore.openSettings('storage')">
-                {{ $t('agentEditor.imageUpload.goStorageSettings') }}
-              </a>
+              <span>{{ $t('workspace.managed') }}</span>
             </div>
           </div>
 
@@ -1361,10 +1358,7 @@
               </t-select>
               <p v-if="selectedSandboxSummary" class="sandbox-selected-meta">{{ selectedSandboxSummary }}</p>
               <div class="sandbox-select-links">
-                <a href="javascript:void(0)" class="go-settings-link"
-                  @click.prevent="uiStore.openSettings('sandbox')">
-                  {{ $t('agent.editor.goSandboxSettings') }}
-                </a>
+                <span>{{ $t('workspace.managed') }}</span>
                 <template v-if="hasSandboxSelected && canInstallSkills">
                   <span class="sandbox-select-links__sep" aria-hidden="true">·</span>
                   <a
