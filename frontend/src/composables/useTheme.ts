@@ -1,3 +1,4 @@
+import { workspaceDisplay } from '../workspaceDisplay'
 import { ref } from 'vue'
 import {
   loadPreference,
@@ -10,6 +11,7 @@ export type ThemeMode = 'light' | 'dark' | 'system'
 const THEME_KEY = 'theme'
 
 function loadTheme(): ThemeMode {
+  if (workspaceDisplay) return workspaceDisplay.themeMode
   const v = loadPreference(THEME_KEY)
   if (v === 'light' || v === 'dark' || v === 'system') return v
   return 'light'
@@ -70,6 +72,7 @@ function applyTheme(mode: ThemeMode) {
 
 export function useTheme() {
   function setTheme(mode: ThemeMode): boolean {
+    if (workspaceDisplay) return mode === workspaceDisplay.themeMode
     if (mode !== 'light' && mode !== 'dark' && mode !== 'system') return false
     currentTheme.value = mode
     savePreference(THEME_KEY, mode)

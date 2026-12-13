@@ -1,3 +1,4 @@
+import { workspaceDisplay } from '../workspaceDisplay'
 import { watch } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { isEmbedPage } from '../utils/authRefresh.ts'
@@ -70,6 +71,7 @@ function writeStoredLocale(locale: string): void {
 }
 
 function resolveInitialLocale(): SupportedMainLocale {
+  if (workspaceDisplay) return workspaceDisplay.locale
   const runtimeDefault =
     typeof window !== 'undefined' ? window.__RUNTIME_CONFIG__?.DEFAULT_LOCALE : undefined
   const viteEnv = (import.meta as { env?: Record<string, string | undefined> }).env
@@ -189,6 +191,7 @@ export function seedEmbedLocaleMessages(
 let languageSwitchSeq = 0
 
 export async function setI18nLanguage(rawLocale: string): Promise<SupportedMainLocale> {
+  if (workspaceDisplay) return initI18n()
   const seq = ++languageSwitchSeq
   const target = await loadLocaleMessages(rawLocale)
   if (seq !== languageSwitchSeq) {
