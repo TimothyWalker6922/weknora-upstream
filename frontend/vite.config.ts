@@ -167,6 +167,7 @@ export default defineConfig({
   resolve: {
     dedupe: ['vue', 'vue-demi'],
     alias: {
+      '@/assets/img/weknora.png': resolve(__dirname, 'src/assets/img/hb-wordmark.svg'),
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@vue-office/pptx': resolveVueOfficePptxEntry(),
     },
