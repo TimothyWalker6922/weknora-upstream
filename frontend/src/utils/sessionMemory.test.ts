@@ -20,3 +20,19 @@ test('logout and replacement invalidate pending updates even on a new login with
   assert.equal(second(), false)
   sessionMemory.clear()
 })
+
+test('same-login renewal preserves current operations, logout and re-login do not', async () => {
+  const { refreshAccessTokenShared, clearAuthStorage } = await import('./authRefresh.ts')
+  sessionMemory.setItem('token','synthetic')
+  sessionMemory.setItem('refresh_token','synthetic-renewal')
+  const pending = currentLogin()
+  await refreshAccessTokenShared({refresh: async () => ({
+    success:true, data:{ token:'updated', refreshToken:'updated-renewal' }
+  })})
+  assert.equal(pending(),true)
+  clearAuthStorage()
+  assert.equal(pending(),false)
+  sessionMemory.setItem('token','updated')
+  assert.equal(pending(),false)
+  sessionMemory.clear()
+})

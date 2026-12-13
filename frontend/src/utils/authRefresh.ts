@@ -171,7 +171,7 @@ export async function refreshAccessTokenShared(
 
       const { token, refreshToken: newRefreshToken } = response.data
       committing = true
-      sessionMemory.setItem('token', token)
+      sessionMemory.renewAccess(token)
       if (newRefreshToken) sessionMemory.setItem('refresh_token', newRefreshToken)
       return token
     } catch (error) {

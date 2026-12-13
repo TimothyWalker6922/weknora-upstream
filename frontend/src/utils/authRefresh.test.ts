@@ -322,7 +322,7 @@ test('blocked token writes and cleanup reject queued callers instead of returnin
   const { store, location } = installBrowser()
   store.setItem('refresh_token', 'rt-1')
   const storageError = new DOMException('Storage quota exceeded', 'QuotaExceededError')
-  store.setItem = () => { throw storageError }
+  store.renewAccess = () => { throw storageError }
   store.removeItem = () => { throw new DOMException('Storage access denied', 'SecurityError') }
   let release!: (result: { success: boolean; data: { token: string; refreshToken: string } }) => void
   const pending = new Promise<{ success: boolean; data: { token: string; refreshToken: string } }>(

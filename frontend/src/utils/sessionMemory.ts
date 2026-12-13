@@ -18,8 +18,12 @@ export const sessionMemory = {
     return values.get(field) ?? null
   },
   setItem(field: Field, value: string) {
-    if (field === 'token' && value !== values.get(field)) generation++
+    if (field === 'token') generation++
     values.set(field, value)
+  },
+  // Only used after the existing refresh coordinator checked its generation.
+  renewAccess(value: string) {
+    values.set('token', value)
   },
   removeItem(field: Field) {
     if (field === 'token') generation++
