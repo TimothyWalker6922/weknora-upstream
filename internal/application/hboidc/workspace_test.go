@@ -36,6 +36,15 @@ func TestNativeWorkspaceEpoch(t *testing.T) {
 		}
 	}
 	c := WorkspaceChange{Subject: "one", UserID: uid, TenantID: 2, BindingRevision: 1, MemberRevision: 1, Epoch: 3, ValidUntil: until}
+	empty := c
+	empty.ValidUntil = until.Add(-time.Minute)
+	if !expiredResult(ctx, db, issuer, empty, false) || expiredResult(ctx, db, issuer, empty, true) {
+		t.Fatal("absent first selection")
+	}
+	empty.Previous = 1
+	if expiredResult(ctx, db, issuer, empty, false) {
+		t.Fatal("missing predecessor")
+	}
 	reject := func(q WorkspaceChange) {
 		t.Helper()
 		if got, err := ReconcileWorkspace(ctx, db, issuer, q); err == nil || got != (WorkspaceReceipt{}) {
@@ -107,11 +116,70 @@ func TestNativeWorkspaceEpoch(t *testing.T) {
 	reject(c)
 	check("SELECT count(*)=1 AND bool_and(tenant_id=3 AND epoch=4) FROM hb_live_workspace")
 	check("SELECT count(*)=2 FROM audit_logs WHERE action='hb.workspace_selected'")
+	// Loss of a response may outlive the selection. The old grant must not
+	// produce a live observation, even when the exact write is recorded.
+	next := other
+	next.Previous = 4
+	next.Epoch = 5
+	next.ValidUntil = time.Now().UTC().Truncate(time.Microsecond).Add(750 * time.Millisecond)
+	if _, err := ReconcileWorkspace(ctx, db, issuer, next); err != nil {
+		t.Fatal(err)
+	}
+	if expiredResult(ctx, db, issuer, next, true) {
+		t.Fatal("non-expired result")
+	}
+	time.Sleep(time.Until(next.ValidUntil) + 10*time.Millisecond)
+	if _, err := ObserveWorkspace(ctx, db, issuer, next); err == nil {
+		t.Fatal("live observation after expiry")
+	}
+	if !expiredResult(ctx, db, issuer, next, true) || expiredResult(ctx, db, issuer, next, false) {
+		t.Fatal("expired result not exact")
+	}
+	skipped := next
+	skipped.Previous = 5
+	skipped.Epoch = 6
+	if expiredResult(ctx, db, issuer, skipped, true) || !expiredResult(ctx, db, issuer, skipped, false) {
+		t.Fatal("unchanged epoch not proven")
+	}
+	for _, edit := range []func(*WorkspaceChange){
+		func(q *WorkspaceChange) { q.ValidUntil = q.ValidUntil.Add(-time.Microsecond) },
+		func(q *WorkspaceChange) { q.BindingRevision++ },
+		func(q *WorkspaceChange) { q.MemberRevision++ },
+		func(q *WorkspaceChange) { q.TenantID-- },
+	} {
+		bad := next
+		edit(&bad)
+		if expiredResult(ctx, db, issuer, bad, true) || expiredResult(ctx, db, issuer, bad, false) {
+			t.Fatal("changed expired selection")
+		}
+	}
+	if expiredResult(ctx, db, issuer, empty, false) || expiredResult(ctx, db, "https://other.invalid", next, true) {
+		t.Fatal("wrong selection")
+	}
+	check("SELECT NOT EXISTS(SELECT FROM hb_live_workspace)")
+	check("SELECT count(*)=3 FROM audit_logs WHERE action='hb.workspace_selected'")
+	resume := skipped
+	resume.ValidUntil = until
+	if _, err := ReconcileWorkspace(ctx, db, issuer, resume); err != nil {
+		t.Fatal(err)
+	}
+	if expiredResult(ctx, db, issuer, next, true) || expiredResult(ctx, db, issuer, next, false) || expiredResult(ctx, db, issuer, skipped, true) || expiredResult(ctx, db, issuer, skipped, false) {
+		t.Fatal("late proof after newer epoch")
+	}
+	check("SELECT epoch=6 FROM hb_live_workspace")
 	run("UPDATE tenants SET status='disabled' WHERE id=3")
-	if _, err := ObserveWorkspace(ctx, db, issuer, other); err == nil {
+	if _, err := ObserveWorkspace(ctx, db, issuer, resume); err == nil {
 		t.Fatal("disabled target")
 	}
 	check("SELECT NOT EXISTS(SELECT FROM hb_live_workspace)")
+	if _, err := Reconcile(ctx, db, issuer, Change{Subject: "one", UserID: uid, Previous: 1, Revision: 2, ValidUntil: until.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	skipped.Epoch = 7
+	skipped.Previous = 6
+	if !expiredResult(ctx, db, issuer, skipped, false) {
+		t.Fatal("renewal prevented historical observation")
+	}
 	if _, err := db.ExecContext(ctx, string(down)); err == nil || !strings.Contains(err.Error(), "preserve workspace epochs") {
 		t.Fatal("unsafe downgrade", err)
 	}
