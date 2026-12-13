@@ -144,6 +144,32 @@ export default defineConfig({
   },
   plugins: [
     {
+      // Only the reviewed TDesign measurement helper in this offline build.
+      // Never parse or assign arbitrary style text from an input or document.
+      name: 'workspace-textarea-measurement',
+      apply: (_config, env) => env.command === 'build' && env.mode === 'hb-workspace',
+      enforce: 'pre',
+      transform(code, id) {
+        if (!id.endsWith('/tdesign-vue-next/es/textarea/textarea.mjs')) return
+        const statement = 'hiddenTextarea.setAttribute("style", "".concat(sizingStyle, ";").concat(TEXTAREA_STYLE));'
+        if (createHash('sha256').update(code).digest('hex') !==
+            'a803906ef2ca842ac89d13232330a995d07a8418f5cf350fb38d3b8ca9f0f867' ||
+            code.split(statement).length !== 2) throw new Error('Unexpected textarea measurement source')
+        return code.replace(statement, `
+          const measurement = window.getComputedStyle(targetElement)
+          for (const property of ['padding-top','padding-bottom','padding-left','padding-right',
+            'font-family','font-weight','font-size','font-variant','text-rendering','text-transform',
+            'width','text-indent','border-width','box-sizing','line-height','letter-spacing']) {
+            hiddenTextarea.style.setProperty(property, measurement.getPropertyValue(property))
+          }
+          for (const [property, value] of Object.entries({
+            'min-height':'0','max-height':'none',height:'0',visibility:'hidden',overflow:'hidden',
+            position:'absolute','z-index':'-1000',top:'0',right:'0',
+          })) hiddenTextarea.style.setProperty(property, value, 'important')
+        `)
+      },
+    },
+    {
       name: 'workspace-language-source',
       apply: (_config, env) => env.command === 'build' && env.mode === 'hb-workspace',
       enforce: 'pre',
