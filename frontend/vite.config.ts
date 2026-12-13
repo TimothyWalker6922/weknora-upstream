@@ -155,8 +155,8 @@ export default defineConfig({
           .join('')
         if (!symbols) throw new Error('Missing local symbol set')
         return html.replace('<body>', () =>
-          '<body><svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">' +
-          symbols + '</svg>')
+          '<body><div hidden><svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">' +
+          symbols + '</svg></div>')
       },
     },
     vue(),
