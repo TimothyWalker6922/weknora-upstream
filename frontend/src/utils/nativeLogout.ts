@@ -1,3 +1,4 @@
+import { ref } from 'vue'
 import { MessagePlugin } from 'tdesign-vue-next'
 import { logout, checkNativeLogin } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
@@ -6,6 +7,7 @@ import type { Router } from 'vue-router'
 
 let channel: BroadcastChannel | undefined
 let leaving = false
+export const uncertainExit = ref(false)
 
 // A notification can only request a fresh server check. It never identifies
 // a person, conveys credentials, grants access or establishes revocation.
@@ -40,7 +42,9 @@ export async function leaveNative(router: Router, success: string, failure: stri
   const store = useAuthStore()
   leaving = true
   try {
+    uncertainExit.value = true
     const result = await logout()
+    if (result.success) uncertainExit.value = false
     channel?.postMessage('recheck')
     if (!valid()) return
     store.logout()

@@ -156,8 +156,13 @@
     <!-- Right Form Section -->
     <div class="form-section">
       <div class="form-panel">
-        <!-- Login Card -->
-        <div class="form-card" v-if="!isRegisterMode">
+        <section v-if="workspaceOnly" class="form-card managed-return" role="status">
+          <div class="form-header">
+            <h2 class="form-title">{{ $t('auth.managedReturn') }}</h2>
+            <p class="form-welcome">{{ $t(uncertainExit ? 'auth.managedUnknown' : 'auth.managedResume') }}</p>
+          </div>
+        </section>
+        <div class="form-card" v-else-if="!isRegisterMode">
           <!-- 登录已有账号时保留邀请上下文。 -->
           <div v-if="inviteLookup" class="invite-banner">
             <t-icon name="link" class="invite-banner__icon" />
@@ -235,7 +240,7 @@
         </div>
 
         <!-- Registration must be allowed for this mode and invitation. -->
-        <div class="form-card" v-if="isRegisterMode && registrationEnabled">
+        <div class="form-card" v-if="!workspaceOnly && isRegisterMode && registrationEnabled">
           <!-- Share-link banner: shown only when ?token= resolved to a
                real invitation row. Sits above the form header so the
                invitee instantly sees who invited them and into which
@@ -343,6 +348,7 @@ import {
   type InviteLookup,
 } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
+import { uncertainExit } from '@/utils/nativeLogout'
 import { normalizeMainLocale, setI18nLanguage, workspaceOnly } from '@/i18n'
 import { useI18n } from 'vue-i18n'
 import { getApiBaseUrl } from '@/utils/api-base'
@@ -737,6 +743,7 @@ const handleRegister = async () => {
 
 // Check if already logged in; for lite edition, attempt transparent auto-setup
 onMounted(async () => {
+  if (workspaceOnly) return
   // Share-link landing: ?token=xxx switches the form into invite-
   // register mode before any other auto-flow (logged-in redirect /
   // auto-setup / OIDC) gets a chance to redirect. Resolution failure

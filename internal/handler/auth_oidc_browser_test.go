@@ -135,9 +135,10 @@ func TestNativeBrowserLogin(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(dir, "native-done")); err == nil {
 				var passed bool
 				pairs := 2
-				if selected {
+				if os.Getenv("HB_TEST_NATIVE_MIGRATIONS") != "" {
+					// Joint: one active reload. Selected: one department round trip.
 					pairs++
-				} // returned to the first department before withdrawal
+				}
 				if err := pool.QueryRowContext(ctx, "SELECT count(*)=$2 AND bool_and(is_revoked) FROM auth_tokens WHERE user_id=$1", uid, 2*pairs).Scan(&passed); err != nil || !passed {
 					t.Fatal("native logout incomplete")
 				}

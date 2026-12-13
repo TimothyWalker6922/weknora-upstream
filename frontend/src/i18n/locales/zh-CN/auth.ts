@@ -692,6 +692,9 @@ export default {
     }
   },
   auth: {
+    managedReturn: '请返回统一门户',
+    managedResume: '当前页面已停止访问。继续使用前，请在门户重新核验工作区。',
+    managedUnknown: '工作台退出结果尚未确认，请联系管理员核实。请勿重复提交退出请求。',
     login: '登录',
     logout: '退出',
     oidcLogin: '使用 OIDC 登录',
