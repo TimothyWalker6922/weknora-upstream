@@ -3,7 +3,7 @@
 CREATE TABLE public.hb_index_generation (
  library varchar(64) NOT NULL,
  generation varchar(64) PRIMARY KEY CHECK(generation ~ '^hb[.][0-9a-f]{40}$'),
- state text NOT NULL CHECK(state IN ('building','activating','live','retiring','retired'))
+ state text NOT NULL CHECK(state IN ('building','sealed','activating','live','retiring','retired'))
 );
 REVOKE ALL ON public.hb_index_generation FROM PUBLIC;
 CREATE FUNCTION public.hb_index_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog AS $$
@@ -37,3 +37,5 @@ DO $$ BEGIN
 END $$;
 CREATE TRIGGER hb_index_guard BEFORE INSERT OR UPDATE OR DELETE ON public.embeddings
  FOR EACH ROW EXECUTE FUNCTION public.hb_index_guard();
+CREATE TABLE public.hb_index_nonce(nonce varchar(48) PRIMARY KEY,expires_at timestamptz NOT NULL);
+REVOKE ALL ON public.hb_index_nonce FROM PUBLIC;

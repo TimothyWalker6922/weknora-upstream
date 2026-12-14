@@ -5,3 +5,4 @@ END $$;
 DROP TRIGGER hb_index_guard ON public.embeddings;
 DROP FUNCTION public.hb_index_guard();
 DROP TABLE public.hb_index_generation;
+DROP TABLE public.hb_index_nonce;

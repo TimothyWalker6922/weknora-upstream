@@ -77,7 +77,7 @@ func (g *pgRepository) SwitchReviewedIndex(ctx context.Context, library string, 
 			}
 		}
 		if next != nil {
-			if e := transition(next, "building", "activating"); e != nil {
+			if e := transition(next, "sealed", "activating"); e != nil {
 				return e
 			}
 		}
