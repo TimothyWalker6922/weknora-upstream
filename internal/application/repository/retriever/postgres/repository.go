@@ -19,6 +19,7 @@ import (
 
 // pgRepository implements PostgreSQL-based retrieval operations
 type pgRepository struct {
+	reviewedID           string   // set only by the signed handler for a single live generation
 	db                   *gorm.DB // Database connection
 	keywordScoreMu       sync.Mutex
 	keywordScoreFunction string
@@ -242,12 +243,17 @@ func (g *pgRepository) Retrieve(ctx context.Context, params types.RetrieveParams
 func (g *pgRepository) KeywordsRetrieve(ctx context.Context,
 	params types.RetrieveParams,
 ) ([]*types.RetrieveResult, error) {
-	logger.GetLogger(ctx).Infof("[Postgres] Keywords retrieval: query=%s, topK=%d", params.Query, params.TopK)
+	logger.GetLogger(ctx).Infof("[Postgres] Keywords retrieval: topK=%d", params.TopK)
 	scoreFunction, err := g.resolveKeywordScoreFunction(ctx)
 	if err != nil {
 		return nil, err
 	}
 	conds := make([]clause.Expression, 0)
+	if g.reviewedID == "" {
+		conds = append(conds, clause.Expr{SQL: "(knowledge_id IS NULL OR knowledge_id NOT LIKE 'hb.%')"})
+	} else if len(params.KnowledgeBaseIDs) != 1 || len(params.KnowledgeIDs) != 1 || params.KnowledgeIDs[0] != g.reviewedID {
+		return nil, ErrReviewedVersion
+	}
 
 	// KnowledgeBaseIDs and KnowledgeIDs use AND logic
 	// - If only KnowledgeBaseIDs: search entire knowledge bases
@@ -311,7 +317,7 @@ func (g *pgRepository) KeywordsRetrieve(ctx context.Context,
 		Find(&embeddingDBList).Error
 
 	if err == gorm.ErrRecordNotFound {
-		logger.GetLogger(ctx).Warnf("[Postgres] No records found for keywords query: %s", params.Query)
+		logger.GetLogger(ctx).Warnf("[Postgres] No records found for keywords query")
 		return nil, nil
 	}
 	if err != nil {
@@ -359,6 +365,11 @@ func (g *pgRepository) VectorRetrieve(ctx context.Context,
 
 	// Build WHERE conditions for filtering
 	whereParts := make([]string, 0)
+	if g.reviewedID == "" {
+		whereParts = append(whereParts, "(knowledge_id IS NULL OR knowledge_id NOT LIKE 'hb.%')")
+	} else if len(params.KnowledgeBaseIDs) != 1 || len(params.KnowledgeIDs) != 1 || params.KnowledgeIDs[0] != g.reviewedID {
+		return nil, ErrReviewedVersion
+	}
 	allVars := make([]interface{}, 0)
 
 	// Add query vector first (used in ORDER BY for HNSW index)

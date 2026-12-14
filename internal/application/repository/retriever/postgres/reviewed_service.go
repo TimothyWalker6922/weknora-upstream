@@ -30,7 +30,16 @@ type Part struct {
 	Text   string
 	Vector []float32
 }
+type Query struct {
+	Text      string
+	Embedding []float32
+	TopK      int
+}
+
+// One-based ordinals in the signed generation. No native text is returned.
+type Hits struct{ Keywords, Vector []int }
 type Command struct {
+	Query             *Query `json:",omitempty"`
 	Library           string
 	Operation         string
 	Previous, Current *Version
@@ -141,6 +150,12 @@ func ReviewedHandler(db *gorm.DB, library string, verify ed25519.PublicKey, sign
 }
 
 func (g *pgRepository) command(ctx context.Context, c Command) (string, error) {
+	if c.Operation == "search" {
+		return g.searchReviewed(ctx, c)
+	}
+	if c.Query != nil {
+		return "", ErrReviewedVersion
+	}
 	old, e := reviewed(c.Library, c.Previous)
 	if e != nil {
 		return "", e
@@ -232,4 +247,56 @@ func (g *pgRepository) command(ctx context.Context, c Command) (string, error) {
 		return phase, nil
 	}
 	return "", ErrReviewedVersion
+}
+
+func (g *pgRepository) searchReviewed(ctx context.Context, c Command) (string, error) {
+	q := c.Query
+	if q == nil || c.Current == nil || c.Previous != nil || len(c.Parts) != 0 || q.TopK < 1 || q.TopK > 200 || len(q.Embedding) != 2560 || strings.TrimSpace(q.Text) == "" || len(q.Text) > 16384 || strings.ContainsRune(q.Text, 0) {
+		return "", ErrReviewedVersion
+	}
+	// inspect holds the generation row FOR SHARE through both retrievals.
+	state, err := g.command(ctx, Command{Library: c.Library, Operation: "inspect", Current: c.Current})
+	if err != nil {
+		return "", err
+	}
+	if state != "live" {
+		return "", ErrReviewedVersion
+	}
+	id := generation(c.Library, c.Current)
+	scoped := &pgRepository{db: g.db, reviewedID: id}
+	params := types.RetrieveParams{Query: q.Text, Embedding: q.Embedding, TopK: q.TopK, KnowledgeBaseIDs: []string{c.Library}, KnowledgeIDs: []string{id}}
+	numbers := make(map[string]int, len(c.Current.Hashes))
+	for i := range c.Current.Hashes {
+		numbers[fmt.Sprintf("%s.%d", id, i+1)] = i + 1
+	}
+	result := Hits{Keywords: []int{}, Vector: []int{}}
+	for i, fetch := range []func(context.Context, types.RetrieveParams) ([]*types.RetrieveResult, error){scoped.KeywordsRetrieve, scoped.VectorRetrieve} {
+		groups, e := fetch(ctx, params)
+		if e != nil {
+			return "", e
+		}
+		dst := &result.Keywords
+		if i == 1 {
+			dst = &result.Vector
+		}
+		seen := map[int]bool{}
+		for _, group := range groups {
+			if group == nil || group.Error != nil {
+				return "", ErrReviewedVersion
+			}
+			for _, hit := range group.Results {
+				if hit == nil || hit.KnowledgeID != id || hit.KnowledgeBaseID != c.Library {
+					return "", ErrReviewedVersion
+				}
+				n := numbers[hit.ChunkID]
+				if n == 0 || seen[n] || len(*dst) >= q.TopK || fmt.Sprintf("%x", sha256.Sum256([]byte(hit.Content))) != c.Current.Hashes[n-1] {
+					return "", ErrReviewedVersion
+				}
+				seen[n] = true
+				*dst = append(*dst, n)
+			}
+		}
+	}
+	raw, e := json.Marshal(result)
+	return string(raw), e
 }
